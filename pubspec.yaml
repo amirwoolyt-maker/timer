@@ -17,6 +17,8 @@ dependencies:
   url_launcher: ^6.3.2
   geolocator: ^14.0.2
   appwrite: 20.3.0
+  image_picker: ^1.2.4
+  path_provider: ^2.1.7
 dev_dependencies:
   flutter_test:
     sdk: flutter

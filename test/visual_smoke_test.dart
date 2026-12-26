@@ -60,8 +60,9 @@ void main() {
               name: 'همراه',
               age: 18,
               grade: '12',
-              gender: 'unspecified',
+              gender: 'female',
               avatar: 'fox',
+              subject: 'علوم تجربی',
             ),
           );
         await tester.pumpWidget(

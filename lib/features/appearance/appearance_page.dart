@@ -4,12 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_scenes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/profanity_filter.dart';
 import '../../core/widgets/animated_capsule.dart';
 import '../../core/widgets/rahyar_logo.dart';
 import '../../core/widgets/scene_scaffold.dart';
+import '../../data/local/app_database.dart';
 import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
 import '../online/account_page.dart';
+import '../online/profile_setup_page.dart';
 
 /// Compatibility alias so existing callers/tests referencing AppearancePage
 /// open the unified full-screen Settings & Theme Gallery page.
@@ -127,6 +131,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // 1. PROFILE FIRST (above Settings)
+                      _SettingsProfileHeader(
+                        accent: accent,
+                        dark: dark,
+                        english: english,
+                        onlineEnabled: onlineEnabled,
+                        user: user,
+                      ),
+                      const SizedBox(height: 14),
+                      // 2. SETTINGS SECTION HEADER
+                      Row(
+                        children: [
+                          Icon(Icons.tune_rounded, color: accent, size: 19),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              english ? 'Appearance & language' : 'ظاهر و زبان',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                       // Hero appearance & language control glass card
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -331,21 +361,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           margin: const EdgeInsets.only(bottom: 10),
                           child: ListTile(
                             leading: Icon(
-                              Icons.person_outline_rounded,
+                              Icons.cloud_done_outlined,
                               color: accent,
                             ),
                             title: Text(
-                              english ? 'Online account' : 'حساب کاربری آنلاین',
+                              english ? 'Online account' : 'مدیریت حساب و ایمیل',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                             subtitle: Text(
                               user != null
-                                  ? user.displayName
+                                  ? user.email
                                   : (english
-                                        ? 'Sign in or manage profile'
-                                        : 'ورود ایمیلی و مدیریت پروفایل'),
+                                        ? 'Email OTP sign-in for leaderboards & forum'
+                                        : 'ورود ایمیلی برای لیدربوردها و تالار گفت‌وگو'),
                             ),
                             trailing: Icon(
                               english
@@ -597,6 +627,175 @@ class _SceneChoiceCardState extends State<SceneChoiceCard> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SettingsProfileHeader extends ConsumerWidget {
+  const _SettingsProfileHeader({
+    required this.accent,
+    required this.dark,
+    required this.english,
+    required this.onlineEnabled,
+    required this.user,
+  });
+
+  final Color accent;
+  final bool dark;
+  final bool english;
+  final bool onlineEnabled;
+  final CloudUser? user;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(preferencesProvider).asData?.value ?? <AppPreference>[];
+    String pref(String key) {
+      final scoped = user == null ? 'profile.$key' : 'profile.$key:${user!.id}';
+      for (final p in prefs) {
+        if (p.key == scoped && p.value.isNotEmpty) return p.value;
+      }
+      for (final p in prefs) {
+        if (p.key == 'profile.$key' && p.value.isNotEmpty) return p.value;
+      }
+      return '';
+    }
+
+    final rawName = (user?.profile.name.isNotEmpty ?? false)
+        ? user!.profile.name
+        : (user?.name.isNotEmpty ?? false)
+        ? user!.name
+        : pref('name');
+    final displayName = rawName.trim().isEmpty
+        ? (english ? 'Set up your profile' : 'پروفایل کاربری')
+        : maskProfanity(rawName);
+    final avatar = (user?.profile.avatar.isNotEmpty ?? false)
+        ? user!.profile.avatar
+        : pref('avatar');
+    final photoPath = (user?.profile.photoPath.isNotEmpty ?? false)
+        ? user!.profile.photoPath
+        : pref('photoPath');
+    final grade = (user?.profile.grade.isNotEmpty ?? false)
+        ? user!.profile.grade
+        : pref('grade');
+    final subject = (user?.profile.subject.isNotEmpty ?? false)
+        ? user!.profile.subject
+        : pref('subject');
+    final age = user?.profile.age?.toString() ?? pref('age');
+    final gender = (user?.profile.gender.isNotEmpty ?? false)
+        ? user!.profile.gender
+        : pref('gender');
+    final lockDate = user?.profile.lockedFieldsUpdatedAt ??
+        DateTime.tryParse(pref('lockedFieldsUpdatedAt'));
+    final lockDays = UserProfile(lockedFieldsUpdatedAt: lockDate).remainingLockDays();
+
+    final details = [
+      if (grade.isNotEmpty) educationGradeLabel(grade, english: english),
+      if (!gradeHasNoTrack(grade) && subject.isNotEmpty) maskProfanity(subject),
+      if (age.isNotEmpty) english ? '$age y/o' : '${faDigits(age)} سال',
+      if (gender == 'female') (english ? 'Female' : 'خانم'),
+      if (gender == 'male') (english ? 'Male' : 'آقا'),
+    ].join(' · ');
+
+    return Container(
+      key: const Key('settings-profile-first'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: accent.withValues(alpha: dark ? .36 : .26),
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              ProfileAvatar(avatar: avatar, photoPath: photoPath, radius: 30),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      details.isEmpty
+                          ? (english
+                                ? 'Complete your age, grade, gender & major'
+                                : 'سن، پایه، جنسیت و رشته را تکمیل کن')
+                          : details,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.mutedOf(context),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    if (lockDays > 0) ...[
+                      const SizedBox(height: 5),
+                      MiniCapsuleBadge(
+                        label: english
+                            ? 'Details locked: $lockDays d'
+                            : 'قفل تغییر مشخصات: ${faDigits(lockDays)} روز',
+                        color: AppColors.amberOf(context),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const Key('settings-edit-profile'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfileSetupPage(
+                      user: user,
+                      editing: true,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.edit_rounded, size: 17),
+                label: Text(
+                  english ? 'Edit profile & photo' : 'ویرایش پروفایل و عکس',
+                ),
+              ),
+              if (onlineEnabled)
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SceneScaffold(
+                        title: english ? 'Account' : 'حساب کاربری',
+                        body: const AccountPage(),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.alternate_email_rounded, size: 17),
+                  label: Text(
+                    user != null
+                        ? (english ? 'Account' : 'حساب / خروج')
+                        : (english ? 'Sign in' : 'ورود با ایمیل'),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

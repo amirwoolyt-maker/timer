@@ -19,7 +19,71 @@ VALID_COLLECTIONS = frozenset(
     {"posts", "comments", "likes", "messages", "rooms", "members", "scores"}
 )
 MAX_SCORE_MINUTES = 7 * 24 * 60  # 10,080 minutes in 7 days
+MAX_SCORE_HOURS = 10000
 USER_PERMISSION_RE = re.compile(r'^(?:update|delete)\("user:([^"]+)"\)$')
+
+_BAD_WORDS = (
+    "کیر", "کون", "کونی", "کسکش", "کصکش", "کص", "جنده", "قحبه",
+    "مادرجنده", "مادرقحبه", "پدرسگ", "حرومزاده", "حرامزاده", "بیناموس",
+    "بیشرف", "بیشعور", "دیوث", "گایید", "میگام", "بگا", "شاش", "ریدن",
+    "گوز", "آشغال", "اشغال", "عوضی", "لاشی", "پفیوز", "جقی", "جق",
+    "سکس", "پورن", "انتر", "عنتر",
+    "fuck", "shit", "bitch", "bastard", "asshole", "dick", "pussy",
+    "whore", "slut", "cunt", "nigger", "nigga", "faggot", "porn",
+    "koni", "koon", "koskesh", "kir", "jende", "haroomzade", "dayoos",
+)
+_SAFE_WORDS = frozenset({
+    "کنکور", "کلاس", "کوشش", "کوه", "کودک", "کسری", "کسب", "کسی",
+    "کامپیوتر", "شکر", "شیر", "سیر", "دکتر", "مهندس", "پزشکی",
+    "class", "classic", "pass", "grass", "glass", "mass", "analytics",
+})
+
+
+def _fold_text(raw: str) -> str:
+    import unicodedata
+    normalized = unicodedata.normalize("NFKC", raw).lower()
+    out = []
+    for ch in normalized:
+        cp = ord(ch)
+        if cp in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0xFEFF, 0x0640, 0x00AD):
+            continue
+        if 0x064B <= cp <= 0x065F or cp == 0x0670:
+            continue
+        ch = {
+            "ي": "ی", "ى": "ی", "ئ": "ی", "ك": "ک", "ڪ": "ک",
+            "آ": "ا", "أ": "ا", "إ": "ا", "ة": "ه", "ؤ": "و",
+            "0": "o", "1": "i", "3": "e", "4": "a", "@": "a",
+            "5": "s", "$": "s", "7": "t",
+        }.get(ch, ch)
+        if ch.isalpha():
+            if not out or out[-1] != ch:
+                out.append(ch)
+    return "".join(out)
+
+
+def mask_profanity(text: str) -> str:
+    if not text or not text.strip():
+        return text
+    tokens = text.split()
+    masked = []
+    for tok in tokens:
+        folded = _fold_text(tok)
+        if folded in _SAFE_WORDS:
+            masked.append(tok)
+            continue
+        if any(_fold_text(b) in folded for b in _BAD_WORDS):
+            masked.append("*" * max(3, min(12, len(tok))))
+        else:
+            masked.append(tok)
+    joined_candidate = _fold_text("".join(tokens))
+    if (
+        len(tokens) > 1
+        and all(len(_fold_text(t)) <= 2 for t in tokens)
+        and joined_candidate not in _SAFE_WORDS
+        and any(_fold_text(b) in joined_candidate for b in _BAD_WORDS)
+    ):
+        return "*" * max(3, min(8, len(joined_candidate)))
+    return " ".join(masked)
 
 
 class ValidationError(ValueError):
@@ -64,6 +128,31 @@ def validate_entry_payload(
     clean_parent = parent_id.strip()
 
     if collection == "scores":
+        if clean_body.startswith("{"):
+            try:
+                score_obj = json.loads(clean_body)
+            except ValueError as exc:
+                raise ValidationError("Invalid score JSON") from exc
+            board_id = str(score_obj.get("boardId", "")).strip()
+            if not board_id or len(board_id) > 80:
+                raise ValidationError("Invalid boardId")
+            hours = score_obj.get("hours")
+            if not isinstance(hours, int) or isinstance(hours, bool):
+                raise ValidationError("Hours must be a whole integer")
+            if hours < 0 or hours > MAX_SCORE_HOURS:
+                raise ValidationError("Hours out of range")
+            sanitized = {
+                "boardId": board_id,
+                "hours": hours,
+                "avatar": str(score_obj.get("avatar", ""))[:24],
+                "grade": str(score_obj.get("grade", ""))[:24],
+                "track": mask_profanity(str(score_obj.get("track", ""))[:60]),
+            }
+            if score_obj.get("resetReason"):
+                sanitized["resetReason"] = str(score_obj["resetReason"])[:240]
+            if score_obj.get("resetAt"):
+                sanitized["resetAt"] = str(score_obj["resetAt"])[:40]
+            return json.dumps(sanitized, ensure_ascii=False), board_id
         if row_id != owner_id:
             raise ValidationError("Score row ID must equal ownerId")
         if clean_parent != "":
@@ -255,13 +344,50 @@ def handle_http(context, client: ServerClient, database_id: str) -> tuple[dict, 
 
     raw_body = getattr(context.req, "body", None)
     payload = json.loads(raw_body) if isinstance(raw_body, str) else (raw_body or {})
+
+    # Admin cheat-reset action with mandatory reason (requires ADMIN_RESET_TOKEN).
+    if payload.get("action") == "reset_score":
+        admin_token = os.environ.get("ADMIN_RESET_TOKEN", "")
+        supplied_token = headers.get("x-rahyar-admin-token", "")
+        if not admin_token or supplied_token != admin_token:
+            return {"ok": False, "error": "Admin token required"}, 403
+        target_user_id = str(payload.get("targetUserId", "")).strip()
+        board_id = str(payload.get("boardId", "pomodoro")).strip()
+        reason = str(payload.get("reason", "")).strip()
+        if not target_user_id or not reason:
+            return {"ok": False, "error": "targetUserId and reason are required"}, 400
+        import datetime
+        reset_payload = json.dumps(
+            {
+                "boardId": board_id,
+                "hours": 0,
+                "resetReason": reason[:240],
+                "resetAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            },
+            ensure_ascii=False,
+        )
+        row_id = f"{target_user_id}_{abs(hash(board_id))}"[:36]
+        client.upsert_row(
+            database_id,
+            "scores",
+            row_id,
+            {
+                "ownerId": target_user_id,
+                "name": mask_profanity(client.get_user_display_name(target_user_id)),
+                "body": reset_payload,
+                "parentId": board_id,
+            },
+            target_user_id,
+        )
+        return {"ok": True, "reset": True, "reason": reason[:240]}, 200
+
     collection = str(payload.get("collection", ""))
     body = str(payload.get("body", ""))
     parent_id = str(payload.get("parentId", ""))
 
     requested_id = str(payload.get("id") or "").strip()
     if collection == "scores":
-        row_id = user_id
+        row_id = requested_id if (requested_id and re.fullmatch(r"[A-Za-z0-9._-]{1,36}", requested_id) and body.strip().startswith("{")) else user_id
     elif collection in ("likes", "members"):
         row_id = deterministic_pair_id(user_id, parent_id.strip())
     elif requested_id:
@@ -297,7 +423,7 @@ def handle_http(context, client: ServerClient, database_id: str) -> tuple[dict, 
     except ValidationError as exc:
         return {"ok": False, "error": str(exc)}, 400
 
-    real_name = client.get_user_display_name(user_id)
+    real_name = mask_profanity(client.get_user_display_name(user_id))
     client.upsert_row(
         database_id,
         collection,

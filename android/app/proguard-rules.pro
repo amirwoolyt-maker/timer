@@ -19,6 +19,7 @@
 -keep class com.baseflow.geolocator.** { *; }
 -keep class com.linusu.flutter_web_auth_2.** { *; }
 -keep class dev.fluttercommunity.plus.** { *; }
+-keep class io.flutter.plugins.imagepicker.** { *; }
 -keep class com.github.dart_lang.jni.** { *; }
 -keep class net.sqlcipher.** { *; }
 -keep class org.sqlite.** { *; }

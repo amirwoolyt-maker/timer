@@ -14,6 +14,7 @@ Future<void> mountApp(
   Size size, {
   bool english = false,
   double textScaleFactor = 1,
+  String gender = 'female',
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -24,6 +25,7 @@ Future<void> mountApp(
   final database = AppDatabase(NativeDatabase.memory());
   await tester.runAsync(() => database.select(database.appPreferences).get());
   await tester.runAsync(() => database.savePreference('profile.grade', '10'));
+  await tester.runAsync(() => database.savePreference('profile.gender', gender));
   addTearDown(() => tester.runAsync(database.close));
   await tester.pumpWidget(
     ProviderScope(

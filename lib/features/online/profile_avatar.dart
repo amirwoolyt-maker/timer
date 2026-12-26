@@ -1,17 +1,37 @@
-// ignore: deprecated_member_use
+// ignore_for_file: deprecated_member_use
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 class ProfileAvatar extends StatelessWidget {
-  const ProfileAvatar({required this.avatar, this.radius = 34, super.key});
+  const ProfileAvatar({
+    required this.avatar,
+    this.photoPath = '',
+    this.radius = 34,
+    super.key,
+  });
   final String avatar;
+  final String photoPath;
   final double radius;
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-    radius: radius,
-    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-    child: AvatarGlyph(avatar: avatar, size: radius * 1.55),
-  );
+  Widget build(BuildContext context) {
+    final trimmed = photoPath.trim();
+    if (trimmed.isNotEmpty) {
+      final file = File(trimmed);
+      if (file.existsSync()) {
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          backgroundImage: FileImage(file),
+        );
+      }
+    }
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+      child: AvatarGlyph(avatar: avatar, size: radius * 1.55),
+    );
+  }
 }
 
 class AvatarGlyph extends StatelessWidget {

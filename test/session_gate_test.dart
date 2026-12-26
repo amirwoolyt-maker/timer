@@ -65,8 +65,9 @@ void main() {
           name: 'همراه',
           age: 18,
           grade: '10',
-          gender: 'unspecified',
+          gender: 'female',
           avatar: 'fox',
+          subject: 'علوم تجربی',
         );
       await mount(tester, db, backend);
       expect(find.byType(AppShell), findsNothing);
@@ -115,7 +116,12 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('onboarding-gender')));
       await tester.tap(find.byKey(const Key('onboarding-gender')));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('دختر / زن').last);
+      await tester.tap(find.text('خانم / دختر').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.byKey(const Key('onboarding-track')));
+      await tester.tap(find.byKey(const Key('onboarding-track')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('علوم تجربی').last);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.ensureVisible(find.byKey(const Key('profile-save')));
       await tester.tap(find.byKey(const Key('profile-save')));

@@ -764,6 +764,40 @@ class StudyTimerPage extends ConsumerWidget {
             ),
             loading: () => const LinearProgressIndicator(),
           ),
+          const SizedBox(height: 12),
+          // Quick links to whole-hour leaderboards & study charts
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('open-leaderboards-from-timer'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SceneScaffold(
+                      title: tr('لیدربورد ۱۰ نفر برتر', 'Top 10 Leaderboards'),
+                      body: const LeaguePage(),
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.emoji_events_outlined, size: 17),
+                label: Text(tr('لیدربورد ۱۰ نفر برتر', 'Top 10 Leaderboards')),
+              ),
+              OutlinedButton.icon(
+                key: const Key('open-analytics-from-timer'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SceneScaffold(
+                      title: tr('نمودارهای مطالعه', 'Study charts'),
+                      body: const DashboardPage(),
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.show_chart_rounded, size: 17),
+                label: Text(tr('نمودارهای مطالعه', 'Study charts')),
+              ),
+            ],
+          ),
           if (focusOnly && PlatformServices.supportsBackgroundAlarms)
             OutlinedButton.icon(
               onPressed: () async {
@@ -801,6 +835,18 @@ class StudyTimerPage extends ConsumerWidget {
         .read(databaseProvider)
         .select(ref.read(databaseProvider).books)
         .get();
+    final grade = profilePreference(ref, 'profile.grade', '12');
+    final profileMajor = profilePreference(ref, 'profile.subject', '');
+    final track = inferTrackFromText(profileMajor);
+    final curriculum = grade == 'student' || grade == 'graduate'
+        ? (general: <CurriculumSubject>[], specialized: <CurriculumSubject>[])
+        : groupedCurriculumSubjects(
+            grade: grade == 'elementary' ||
+                    {'7', '8', '9', '10', '11', '12'}.contains(grade)
+                ? grade
+                : '12',
+            track: track,
+          );
     if (!context.mounted) {
       text.dispose();
       return;
@@ -810,14 +856,14 @@ class StudyTimerPage extends ConsumerWidget {
       builder: (context) => _DialogControllers(
         controllers: [text],
         child: AlertDialog(
-          title: Text(english ? 'Study subject' : 'موضوع مطالعه'),
+          title: Text(english ? 'Study subject' : 'انتخاب درس یا موضوع'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: text,
-                  autofocus: true,
                   maxLength: 80,
                   decoration: InputDecoration(
                     labelText: english
@@ -825,9 +871,73 @@ class StudyTimerPage extends ConsumerWidget {
                         : 'درس یا موضوع دلخواه',
                   ),
                 ),
-                if (books.isNotEmpty)
+                if (curriculum.specialized.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    english
+                        ? 'Specialized (${trackLabel(track, english: true)})'
+                        : 'دروس تخصصی (${trackLabel(track)})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 5,
+                    runSpacing: 5,
+                    children: curriculum.specialized
+                        .map(
+                          (s) => ActionChip(
+                            label: Text(
+                              english ? s.titleEn : s.title,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onPressed: () => text.text = s.title,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+                if (curriculum.general.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    english ? 'General subjects' : 'دروس عمومی (مشترک)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: curriculum.general
+                        .map(
+                          (s) => ActionChip(
+                            label: Text(
+                              english ? s.titleEn : s.title,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onPressed: () => text.text = s.title,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+                if (books.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    english ? 'My books' : 'کتاب‌های من',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
                     children: books
                         .map(
                           (book) => ActionChip(
@@ -837,6 +947,7 @@ class StudyTimerPage extends ConsumerWidget {
                         )
                         .toList(),
                   ),
+                ],
               ],
             ),
           ),

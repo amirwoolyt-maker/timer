@@ -73,6 +73,9 @@ class MoreGrid extends ConsumerWidget {
       'Cycle tracking',
       '',
     ];
+    final showCycle = isCycleTrackerAllowed(
+      profilePreference(ref, 'profile.gender'),
+    );
     final groups = <({String fa, String en, Color color, List<int> indices})>[
       (
         fa: 'مطالعه و برنامه‌ریزی',
@@ -96,7 +99,9 @@ class MoreGrid extends ConsumerWidget {
         fa: 'ابزارهای هوشمند و شخصی',
         en: 'Smart & personal tools',
         color: dark ? AppColors.amber : const Color(0xFFB45309),
-        indices: const [11, 13, 12, 14, 15, 7],
+        indices: showCycle
+            ? const [11, 13, 12, 14, 15, 7]
+            : const [11, 13, 12, 15, 7],
       ),
     ];
     return PageFrame(
@@ -275,24 +280,7 @@ class DashboardPage extends ConsumerWidget {
               'اسطوره',
             ];
             final now = DateTime.now();
-            final today = DateTime(now.year, now.month, now.day);
             final streak = calculateActivityStreak(items, history, now);
-            final days = List.generate(
-              7,
-              (i) => today.subtract(Duration(days: 6 - i)),
-            );
-            final totals = days
-                .map(
-                  (day) => history
-                      .where(
-                        (s) =>
-                            s.startedAt.year == day.year &&
-                            s.startedAt.month == day.month &&
-                            s.startedAt.day == day.day,
-                      )
-                      .fold<int>(0, (sum, s) => sum + s.durationMinutes),
-                )
-                .toList();
             final peak = <int, int>{};
             for (final session in history) {
               peak.update(
@@ -380,53 +368,8 @@ class DashboardPage extends ConsumerWidget {
                       : 'با ثبت مطالعه یا تکمیل کار، زنجیره‌ات را ادامه بده.',
                   color: AppColors.amberOf(context),
                 ),
-                SectionTitle(
-                  english
-                      ? 'Study during the last 7 days'
-                      : 'مطالعه در هفت روز گذشته',
-                ),
-                _ToolPanel(
-                  child: Column(
-                    children: List.generate(
-                      days.length,
-                      (i) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 92,
-                              child: Text(
-                                formatJalali(days[i]),
-                                style: const TextStyle(fontSize: 10),
-                              ),
-                            ),
-                            Expanded(
-                              child: LinearProgressIndicator(
-                                value: totals.every((v) => v == 0)
-                                    ? 0
-                                    : totals[i] /
-                                          totals.reduce(
-                                            (a, b) => a > b ? a : b,
-                                          ),
-                                minHeight: 7,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            SizedBox(
-                              width: 48,
-                              child: Text(
-                                faDigits(totals[i]),
-                                textAlign: TextAlign.end,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                const SizedBox(height: 12),
+                StudyAnalyticsWidget(sessions: history, tasks: items),
                 const SizedBox(height: 12),
                 InfoTile(
                   icon: Icons.wb_sunny_outlined,
@@ -2301,144 +2244,383 @@ class TemplatesPage extends ConsumerWidget {
   }
 }
 
-class LeaguePage extends ConsumerWidget {
+class LeaguePage extends ConsumerStatefulWidget {
   const LeaguePage({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LeaguePage> createState() => _LeaguePageState();
+}
+
+class _LeaguePageState extends ConsumerState<LeaguePage> {
+  String _selectedBoardId = pomodoroLeaderboardBoard.id;
+  List<LeaderboardEntry> _entries = const [];
+  LeaderboardEntry? _resetNotice;
+  bool _loading = true;
+  bool _syncing = false;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    // Online live refresh every 60 seconds when connected.
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 60),
+      (_) {
+        if (mounted && ref.read(onlineBackendProvider) != null) _refresh();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  List<LeaderboardBoard> _boards() {
+    final grade = profilePreference(ref, 'profile.grade', '12');
+    final subject = profilePreference(ref, 'profile.subject', '');
+    final track = inferTrackFromText(subject);
+    return leaderboardBoardsForProfile(
+      grade: grade,
+      track: track,
+      customMajor: subject,
+    );
+  }
+
+  int _minutesForBoard(List<StudySession> sessions, LeaderboardBoard board) {
+    if (board.isPomodoro) {
+      return sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
+    }
+    final cleanBoardTitle = board.title
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
+        .trim();
+    return sessions
+        .where(
+          (s) =>
+              s.subject.trim() == cleanBoardTitle ||
+              s.subject.trim().startsWith(cleanBoardTitle),
+        )
+        .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    setState(() => _loading = true);
+    final repo = ref.read(leaderboardRepositoryProvider);
+    final user = ref.read(cloudUserProvider).asData?.value;
+    final rows = await repo.fetchTop10(
+      _selectedBoardId,
+      currentUserId: user?.id,
+    );
+    final notice = user == null
+        ? null
+        : await repo.fetchResetNotice(_selectedBoardId, user.id);
+    if (!mounted) return;
+    setState(() {
+      _entries = rows;
+      _resetNotice = notice;
+      _loading = false;
+    });
+  }
+
+  Future<void> _syncMyHours(
+    LeaderboardBoard board,
+    int totalMinutes,
+  ) async {
+    final user = ref.read(cloudUserProvider).asData?.value;
+    final en = ref.read(languageProvider);
+    if (user == null) {
+      _toolNotice(
+        context,
+        en
+            ? 'Sign in with email first to publish your hours online.'
+            : 'برای ثبت ساعت در لیدربورد آنلاین، اول از بخش حساب وارد شو.',
+      );
+      return;
+    }
+    final wholeHours = totalMinutes ~/ 60;
+    if (wholeHours <= 0) {
+      _toolNotice(
+        context,
+        en
+            ? 'Only full hours (60 min+) count on leaderboards.'
+            : 'در لیدربورد فقط هر ۱ ساعت کامل ثبت می‌شود؛ هنوز به ۱ ساعت کامل نرسیده‌ای.',
+      );
+      return;
+    }
+    setState(() => _syncing = true);
+    try {
+      await ref.read(leaderboardRepositoryProvider).publishWholeHours(
+        boardId: board.id,
+        user: user,
+        totalMinutes: totalMinutes,
+      );
+      await _refresh();
+      if (mounted) {
+        _toolNotice(
+          context,
+          en
+              ? 'Published $wholeHours hr to leaderboard!'
+              : '${faDigits(wholeHours)} ساعت در لیدربورد «${board.title}» ثبت شد.',
+        );
+      }
+    } catch (e) {
+      if (mounted) _toolNotice(context, onlineError(e, english: en));
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final en = ref.watch(languageProvider);
     final sessions = ref.watch(_allStudySessionsProvider);
-    final tasks = ref
-        .watch(tasksProvider)
-        .maybeWhen(data: (rows) => rows, orElse: () => const <Task>[]);
+    final boards = _boards();
+    final activeBoard = boards.firstWhere(
+      (b) => b.id == _selectedBoardId,
+      orElse: () => boards.first,
+    );
+    if (activeBoard.id != _selectedBoardId) {
+      _selectedBoardId = activeBoard.id;
+    }
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = AppColors.mutedOf(context);
+    final amber = AppColors.amberOf(context);
+    final user = ref.watch(cloudUserProvider).asData?.value;
+
     return PageFrame(
       child: sessions.when(
-        loading: () => const CircularProgressIndicator(),
+        loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const Text('خواندن آمار ممکن نشد.'),
-        data: (rows) {
-          final weekStart = DateTime.now().subtract(const Duration(days: 7));
-          final recent = rows.where((s) => s.startedAt.isAfter(weekStart));
-          final minutes = recent.fold<int>(
-            0,
-            (sum, s) => sum + s.durationMinutes,
-          );
-          final score =
-              minutes * 2 +
-              tasks
-                      .where(
-                        (t) =>
-                            t.completed &&
-                            t.completedAt != null &&
-                            t.completedAt!.isAfter(weekStart),
-                      )
-                      .length *
-                  20;
-          final target =
-              _toolRecords(
-                    ref,
-                    'tools.leagueGoal',
-                    defaults: [
-                      {'minutes': 600},
-                    ],
-                  ).firstOrNull?['minutes']
-                  as int? ??
-              600;
+        data: (allSessions) {
+          final myMinutes = _minutesForBoard(allSessions, activeBoard);
+          final myWholeHours = myMinutes ~/ 60;
+          final minsToNextHour = 60 - (myMinutes % 60);
+
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _ToolHeading(
-                _toolText(ref, 'لیگ مطالعه', 'Study league'),
-                _toolText(
-                  ref,
-                  'با عملکرد واقعی خودت رقابت کن؛ امتیاز ساختگی وجود ندارد.',
-                  'Compete against your own actual study history.',
+                en ? 'Top 10 Leaderboards' : 'لیدربورد ۱۰ نفر برتر',
+                en
+                    ? 'Separate whole-hour boards for Pomodoro, general subjects (shared) and specialized subjects (per track).'
+                    : 'رتبه‌بندی آنلاین ۱۰ نفر برتر فقط بر اساس ساعت کامل (بدون دقیقه): پومودورو، دروس عمومی مشترک و دروس تخصصی جدا برای هر رشته.',
+              ),
+              // Board selector capsules
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: boards.map((board) {
+                    final sel = board.id == activeBoard.id;
+                    return Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: AnimatedCapsule(
+                        key: ValueKey('board-${board.id}'),
+                        label: en ? board.titleEn : board.title,
+                        icon: board.isPomodoro
+                            ? Icons.timelapse_rounded
+                            : board.isGeneral
+                            ? Icons.menu_book_rounded
+                            : Icons.science_rounded,
+                        selected: sel,
+                        onTap: () {
+                          setState(() => _selectedBoardId = board.id);
+                          _refresh();
+                        },
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
-              Row(
-                children: [
-                  StatCard(
-                    label: 'امتیاز این هفته',
-                    value: faDigits(score),
-                    countValue: score,
-                    countFormatter: faDigits,
-                    icon: Icons.emoji_events,
-                    color: AppColors.amberOf(context),
+              const SizedBox(height: 14),
+              // Admin cheat-reset banner with reason
+              if (_resetNotice?.wasReset ?? false) ...[
+                Container(
+                  key: const Key('leaderboard-reset-banner'),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.redOf(context).withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: AppColors.redOf(context).withValues(alpha: .42),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  StatCard(
-                    label: 'دقیقه مطالعه',
-                    value: faDigits(minutes),
-                    countValue: minutes,
-                    countFormatter: faDigits,
-                    icon: Icons.schedule,
-                    color: Theme.of(context).colorScheme.primary,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.gpp_maybe_rounded,
+                        color: AppColors.redOf(context),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              en
+                                  ? 'Your record on this board was reset'
+                                  : 'رکورد شما در این جدول ریست شده است',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.redOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              en
+                                  ? 'Reason: ${_resetNotice!.resetReason}'
+                                  : 'دلیل: ${_resetNotice!.resetReason}',
+                              style: const TextStyle(fontSize: 12, height: 1.6),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 15),
+                ),
+                const SizedBox(height: 12),
+              ],
+              // Whole-hour personal summary card
               _ToolPanel(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'هدف هفتگی: ${faDigits(target)} دقیقه',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    Row(
+                      children: [
+                        StatCard(
+                          label: en ? 'Full hours (board)' : 'ساعت کامل ثبت‌پذیر',
+                          value: en
+                              ? '$myWholeHours hr'
+                              : '${faDigits(myWholeHours)} ساعت',
+                          icon: Icons.emoji_events_rounded,
+                          color: amber,
+                        ),
+                        const SizedBox(width: 8),
+                        StatCard(
+                          label: en ? 'To next hour' : 'تا ساعت بعدی',
+                          value: en
+                              ? '$minsToNextHour m'
+                              : '${faDigits(minsToNextHour)} د',
+                          icon: Icons.hourglass_bottom_rounded,
+                          color: primary,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     LinearProgressIndicator(
-                      value: (minutes / target).clamp(0, 1),
-                      minHeight: 9,
-                      borderRadius: BorderRadius.circular(6),
+                      value: (myMinutes % 60) / 60.0,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(999),
                     ),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: () async {
-                        final result = await _toolForm(
-                          context,
-                          title: 'هدف هفتگی',
-                          fields: [('minutes', 'دقیقه مطالعه در هفته')],
-                          initial: {'minutes': '$target'},
-                        );
-                        if (result == null) return;
-                        final value = int.tryParse(
-                          _toolAscii(result['minutes']!),
-                        );
-                        if (value == null || value < 1 || value > 10080) {
-                          if (context.mounted) {
-                            _toolNotice(
-                              context,
-                              'عددی بین ۱ تا ۱۰۰۸۰ وارد کن.',
-                            );
-                          }
-                          return;
-                        }
-                        await _saveToolRecords(ref, 'tools.leagueGoal', [
-                          {'minutes': value},
-                        ]);
-                      },
-                      child: const Text('تغییر هدف'),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          key: const Key('leaderboard-sync'),
+                          onPressed: _syncing
+                              ? null
+                              : () => _syncMyHours(activeBoard, myMinutes),
+                          icon: _syncing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_upload_rounded, size: 18),
+                          label: Text(
+                            en ? 'Publish full hours' : 'ثبت ساعت کامل آنلاین',
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _loading ? null : _refresh,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(en ? 'Refresh' : 'بروزرسانی'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              InfoTile(
-                icon: Icons.cloud_off,
-                title: 'رقابت شخصی روی این دستگاه',
-                subtitle:
-                    'رتبه‌بندی بین کاربران نیازمند اتصال به سرور و حساب کاربری است. این بخش رتبه یا کاربر خیالی نشان نمی‌دهد.',
-                color: AppColors.blueOf(context),
+              const SizedBox(height: 8),
+              SectionTitle(
+                en
+                    ? 'Top 10 · ${activeBoard.titleEn}'
+                    : '۱۰ نفر برتر · ${activeBoard.title}',
               ),
-              const SectionTitle('جلسه‌های هفت روز اخیر'),
-              if (recent.isEmpty)
-                const Text('تایمر را اجرا و یک جلسه ذخیره کن.')
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_entries.isEmpty)
+                InfoTile(
+                  icon: Icons.leaderboard_outlined,
+                  title: en
+                      ? 'No full-hour records yet'
+                      : 'هنوز رکورد ساعت کاملی در این جدول ثبت نشده',
+                  subtitle: user == null
+                      ? (en
+                            ? 'Sign in with email to see and join the online Top 10.'
+                            : 'برای مشاهده و رقابت در ۱۰ نفر برتر آنلاین، از بخش حساب وارد شو.')
+                      : (en
+                            ? 'Log at least 1 full hour and press Publish.'
+                            : 'حداقل ۱ ساعت کامل در این درس مطالعه کن و دکمه ثبت را بزن.'),
+                  color: AppColors.blueOf(context),
+                )
               else
-                ...recent.map(
-                  (s) => InfoTile(
-                    icon: Icons.school_outlined,
-                    title: s.subject,
-                    subtitle:
-                        '${faDigits(s.durationMinutes)} دقیقه · ${formatJalali(s.startedAt)}',
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
+                ...List.generate(_entries.length, (index) {
+                  final entry = _entries[index];
+                  final rank = index + 1;
+                  final rankColor = rank == 1
+                      ? const Color(0xFFF5B942)
+                      : rank == 2
+                      ? const Color(0xFF94A3B8)
+                      : rank == 3
+                      ? const Color(0xFFB45309)
+                      : primary;
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: rankColor.withValues(alpha: .18),
+                        child: Text(
+                          en ? '#$rank' : faDigits(rank),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: rankColor,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        maskProfanity(entry.displayName),
+                        style: TextStyle(
+                          fontWeight: entry.isCurrentUser
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: entry.track.isNotEmpty
+                          ? Text(
+                              maskProfanity(entry.track),
+                              style: TextStyle(fontSize: 11, color: muted),
+                            )
+                          : null,
+                      // STRICTLY whole hours only — no minutes shown!
+                      trailing: MiniCapsuleBadge(
+                        label: en
+                            ? '${entry.hours} hr'
+                            : '${faDigits(entry.hours)} ساعت',
+                        color: rankColor,
+                      ),
+                    ),
+                  );
+                }),
             ],
           );
         },
@@ -3330,290 +3512,22 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
   }
 }
 
-Future<DateTime?> _toolJalaliDate(
-  BuildContext context, {
-  DateTime? initial,
-}) async {
-  var selected = Jalali.fromDateTime(initial ?? DateTime.now());
-  return showDialog<DateTime>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialog) => AlertDialog(
-        title: const Text('انتخاب تاریخ شمسی'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  menuMaxHeight: 300,
-                  initialValue: selected.year,
-                  decoration: const InputDecoration(labelText: 'سال'),
-                  items: List.generate(16, (i) => Jalali.now().year - 10 + i)
-                      .map(
-                        (year) => DropdownMenuItem(
-                          value: year,
-                          child: Text(faDigits(year)),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (year) {
-                    if (year == null) return;
-                    setDialog(() {
-                      final first = Jalali(year, selected.month, 1);
-                      selected = first.copy(
-                        day: selected.day.clamp(1, first.monthLength),
-                      );
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  menuMaxHeight: 300,
-                  initialValue: selected.month,
-                  decoration: const InputDecoration(labelText: 'ماه'),
-                  items: List.generate(
-                    12,
-                    (i) => DropdownMenuItem(
-                      value: i + 1,
-                      child: Text(jalaliMonths[i]),
-                    ),
-                  ),
-                  onChanged: (month) {
-                    if (month == null) return;
-                    setDialog(() {
-                      final first = Jalali(selected.year, month, 1);
-                      selected = first.copy(
-                        day: selected.day.clamp(1, first.monthLength),
-                      );
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  key: ValueKey('${selected.year}-${selected.month}'),
-                  menuMaxHeight: 300,
-                  initialValue: selected.day,
-                  decoration: const InputDecoration(labelText: 'روز'),
-                  items: List.generate(
-                    selected.monthLength,
-                    (i) => DropdownMenuItem(
-                      value: i + 1,
-                      child: Text(faDigits(i + 1)),
-                    ),
-                  ),
-                  onChanged: (day) {
-                    if (day != null) {
-                      setDialog(() => selected = selected.copy(day: day));
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('انصراف'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, selected.toDateTime()),
-            child: const Text('انتخاب'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 class CycleTrackerPage extends ConsumerWidget {
   const CycleTrackerPage({super.key});
   static const _key = 'tools.cycles';
-  Future<void> _add(
-    BuildContext context,
-    WidgetRef ref,
-    List<Map<String, dynamic>> rows,
-  ) async {
-    final date = await _toolJalaliDate(context);
-    if (date == null || !context.mounted) return;
-    final today = DateTime.now();
-    if (date.isAfter(DateTime(today.year, today.month, today.day))) {
-      _toolNotice(context, 'تاریخ شروع نمی‌تواند در آینده باشد.');
-      return;
-    }
-    final values = await _toolForm(
-      context,
-      title: 'ثبت شروع چرخه',
-      fields: [
-        ('cycleLength', 'طول چرخه به روز'),
-        ('periodLength', 'مدت خون‌ریزی به روز'),
-        ('symptoms', 'علائم'),
-        ('notes', 'یادداشت'),
-      ],
-      initial: {'cycleLength': '28', 'periodLength': '5'},
-      optional: {'symptoms', 'notes'},
-      multiline: {'notes'},
-    );
-    if (values == null) return;
-    final cycle = int.tryParse(_toolAscii(values['cycleLength']!)),
-        period = int.tryParse(_toolAscii(values['periodLength']!));
-    if (cycle == null ||
-        period == null ||
-        cycle < 15 ||
-        cycle > 60 ||
-        period < 1 ||
-        period > 14 ||
-        period >= cycle) {
-      if (context.mounted) {
-        _toolNotice(
-          context,
-          'طول چرخه ۱۵ تا ۶۰ و مدت خون‌ریزی ۱ تا ۱۴ روز باشد.',
-        );
-      }
-      return;
-    }
-    if (rows.any((r) => DateTime.tryParse('${r['start']}') == date)) {
-      if (context.mounted) {
-        _toolNotice(context, 'برای این روز قبلاً چرخه ثبت شده.');
-      }
-      return;
-    }
-    await _saveToolRecords(ref, _key, [
-      ...rows,
-      {
-        'id': const Uuid().v4(),
-        'start': date.toIso8601String(),
-        'cycleLength': cycle,
-        'periodLength': period,
-        'symptoms': values['symptoms'],
-        'notes': values['notes'],
-      },
-    ]);
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rows = _toolRecords(ref, _key)
-      ..sort((a, b) => '${b['start']}'.compareTo('${a['start']}'));
-    final latest = rows.firstOrNull;
-    final start = latest == null
-        ? null
-        : DateTime.tryParse('${latest['start']}');
-    final next = start?.add(
-      Duration(days: (latest?['cycleLength'] as num?)?.toInt() ?? 28),
-    );
+    final english = ref.watch(languageProvider);
+    final gender = profilePreference(ref, 'profile.gender');
+    final rows = _toolRecords(ref, _key);
     return _ToolLoading(
       child: PageFrame(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ToolHeading(
-              _toolText(ref, 'چرخه و خودمراقبتی', 'Cycle tracker'),
-              _toolText(
-                ref,
-                'این اطلاعات خصوصی فقط روی دستگاه ذخیره می‌شود. پیش‌بینی تقریبی است و کاربرد تشخیصی یا پیشگیری ندارد.',
-                'Private records stay on your device. Estimates are not medical advice or contraception.',
-              ),
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () => _add(context, ref, rows),
-                icon: const Icon(Icons.add),
-                label: const Text('ثبت چرخه جدید'),
-              ),
-            ),
-            const SizedBox(height: 15),
-            if (next != null)
-              _ToolPanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.spa_outlined,
-                      color: AppColors.redOf(context),
-                      size: 30,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'شروع بعدی تخمینی: ${formatJalali(next)}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      next.isBefore(DateTime.now())
-                          ? 'تاریخ پیش‌بینی گذشته؛ با شروع دورهٔ جدید آن را ثبت کن.'
-                          : 'حدود ${faDigits(next.difference(DateTime.now()).inDays + 1)} روز دیگر',
-                      style: TextStyle(
-                        color: AppColors.mutedOf(context),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (rows.isEmpty)
-              InfoTile(
-                icon: Icons.calendar_today_outlined,
-                title: 'هنوز چرخه‌ای ثبت نشده',
-                subtitle: 'تاریخ شروع و طول چرخه را برای دیدن تخمین وارد کن.',
-                color: AppColors.redOf(context),
-              ),
-            ...rows.map(
-              (r) => _ToolPanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            formatJalali(DateTime.parse('${r['start']}')),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'حذف رکورد',
-                          onPressed: () async {
-                            if (await _toolConfirm(
-                              context,
-                              'این رکورد خصوصی برای همیشه حذف شود؟',
-                            )) {
-                              await _saveToolRecords(
-                                ref,
-                                _key,
-                                rows.where((v) => v['id'] != r['id']).toList(),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      'طول چرخه ${faDigits(r['cycleLength']!)} روز · مدت ${faDigits(r['periodLength']!)} روز',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.mutedOf(context),
-                      ),
-                    ),
-                    if ('${r['symptoms'] ?? ''}'.isNotEmpty)
-                      Text(
-                        'علائم: ${r['symptoms']}',
-                        style: const TextStyle(fontSize: 12, height: 1.8),
-                      ),
-                    if ('${r['notes'] ?? ''}'.isNotEmpty)
-                      Text(
-                        '${r['notes']}',
-                        style: const TextStyle(fontSize: 12, height: 1.8),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        child: EvidenceBasedCycleTracker(
+          gender: gender,
+          english: english,
+          rows: rows,
+          onSave: (updated) => _saveToolRecords(ref, _key, updated),
         ),
       ),
     );

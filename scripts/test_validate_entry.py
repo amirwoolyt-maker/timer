@@ -12,6 +12,7 @@ from main import (  # noqa: E402
     extract_owner_from_permissions,
     handle_event,
     handle_http,
+    mask_profanity,
     validate_entry_payload,
 )
 
@@ -169,6 +170,56 @@ class ValidateEntryTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(res["ok"])
         self.assertEqual(client.upserted[0][2], "own-post")
+
+    def test_mask_profanity_catches_obfuscation_and_keeps_safe_words(self):
+        self.assertIn("*", mask_profanity("ک و ن"))
+        self.assertIn("*", mask_profanity("𝐟𝐮𝐜𝐤"))
+        self.assertIn("*", mask_profanity("fuuuuck"))
+        self.assertEqual(mask_profanity("امیرعلی رضایی"), "امیرعلی رضایی")
+        self.assertEqual(mask_profanity("پزشکی و کنکور"), "پزشکی و کنکور")
+
+    def test_structured_whole_hour_scores_and_admin_reset(self):
+        import os
+        body, parent = validate_entry_payload(
+            "scores",
+            row_id="u1_123",
+            owner_id="u1",
+            body=json.dumps({"boardId": "pomodoro", "hours": 10, "track": "علوم تجربی"}),
+            parent_id="pomodoro",
+        )
+        self.assertEqual(parent, "pomodoro")
+        self.assertEqual(json.loads(body)["hours"], 10)
+        with self.assertRaises(ValidationError):
+            validate_entry_payload(
+                "scores",
+                row_id="u1_123",
+                owner_id="u1",
+                body=json.dumps({"boardId": "pomodoro", "hours": 10.5}),
+                parent_id="pomodoro",
+            )
+
+        client = _FakeServerClient(real_name="کاربر ۱")
+        os.environ["ADMIN_RESET_TOKEN"] = "secret-admin-test"
+        try:
+            denied_ctx = _FakeContext(
+                headers={"x-appwrite-user-id": "u1"},
+                body=json.dumps({"action": "reset_score", "targetUserId": "u2", "boardId": "pomodoro", "reason": "cheat"}),
+            )
+            _, denied_status = handle_http(denied_ctx, client, "rahyar")
+            self.assertEqual(denied_status, 403)
+
+            ok_ctx = _FakeContext(
+                headers={"x-appwrite-user-id": "admin", "x-rahyar-admin-token": "secret-admin-test"},
+                body=json.dumps({"action": "reset_score", "targetUserId": "u2", "boardId": "pomodoro", "reason": "تقلب زمانی"}),
+            )
+            res, ok_status = handle_http(ok_ctx, client, "rahyar")
+            self.assertEqual(ok_status, 200)
+            self.assertTrue(res["reset"])
+            saved_body = json.loads(client.upserted[0][3]["body"])
+            self.assertEqual(saved_body["hours"], 0)
+            self.assertEqual(saved_body["resetReason"], "تقلب زمانی")
+        finally:
+            os.environ.pop("ADMIN_RESET_TOKEN", None)
 
 
 if __name__ == "__main__":

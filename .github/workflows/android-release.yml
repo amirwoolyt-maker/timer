@@ -127,7 +127,11 @@ jobs:
           if ! flutter build apk --release --dart-define-from-file=config/appwrite.json 2>&1 | tee build.log; then
             echo "## Android build failure" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
+            grep -E "ERROR:|Missing class|^e: " build.log | head -n 40 >> "$GITHUB_STEP_SUMMARY" || true
             awk '/\* What went wrong:/{show=1} show{print} /\* Try:/{exit}' build.log >> "$GITHUB_STEP_SUMMARY" || true
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < <(grep -E "ERROR:|Missing class|^e: " build.log | head -n 20 || true)
             while IFS= read -r line; do
               echo "::error::$line"
             done < <(awk '/\* What went wrong:/{show=1} show{print} /\* Try:/{exit}' build.log || true)

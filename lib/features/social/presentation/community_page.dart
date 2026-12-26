@@ -83,8 +83,8 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
         (english ? 'Community' : 'همراهان');
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: Text(title)),
+        builder: (_) => SceneScaffold(
+          title: title,
           body: FeaturePage(feature: feature),
         ),
       ),
@@ -208,7 +208,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
             subtitle: english
                 ? 'Posts, likes and comments currently stay on this device. They are not sent to other people.'
                 : 'پست‌ها، پسندها و پاسخ‌ها روی همین دستگاه ذخیره می‌شوند و هنوز برای دیگران ارسال نمی‌شوند.',
-            color: AppColors.blue,
+            color: AppColors.blueOf(context),
           ),
           SectionTitle(english ? 'Your posts' : 'نوشته‌های تو'),
           ref
@@ -282,8 +282,8 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                       ),
                                       Text(
                                         '${formatJalali(post.createdAt)} · ${formatClock(post.createdAt)}',
-                                        style: const TextStyle(
-                                          color: AppColors.muted,
+                                        style: TextStyle(
+                                          color: AppColors.mutedOf(context),
                                           fontSize: 10,
                                         ),
                                       ),
@@ -340,66 +340,78 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                             const SizedBox(height: 14),
                             SelectableText(
                               post.body,
+                              scrollPhysics:
+                                  const NeverScrollableScrollPhysics(),
                               style: const TextStyle(fontSize: 13, height: 1.9),
                             ),
                             const SizedBox(height: 10),
                             Row(
                               children: [
-                                TextButton.icon(
-                                  onPressed: () async {
-                                    final db = ref.read(databaseProvider);
-                                    await db.transaction(() async {
-                                      await db.savePreference(
-                                        'tools.postLikes',
-                                        jsonEncode(
-                                          liked
-                                              ? likes
-                                                    .where(
-                                                      (r) =>
-                                                          r['postId'] !=
-                                                          post.id,
-                                                    )
-                                                    .toList()
-                                              : [
-                                                  ...likes,
-                                                  {'postId': post.id},
-                                                ],
-                                        ),
-                                      );
-                                      await (db.update(
-                                            db.socialPosts,
-                                          )..where((r) => r.id.equals(post.id)))
-                                          .write(
-                                            SocialPostsCompanion(
-                                              likes: Value(
-                                                (post.likes + (liked ? -1 : 1))
-                                                    .clamp(0, 1000000),
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: () async {
+                                      final db = ref.read(databaseProvider);
+                                      await db.transaction(() async {
+                                        await db.savePreference(
+                                          'tools.postLikes',
+                                          jsonEncode(
+                                            liked
+                                                ? likes
+                                                      .where(
+                                                        (r) =>
+                                                            r['postId'] !=
+                                                            post.id,
+                                                      )
+                                                      .toList()
+                                                : [
+                                                    ...likes,
+                                                    {'postId': post.id},
+                                                  ],
+                                          ),
+                                        );
+                                        await (db.update(
+                                              db.socialPosts,
+                                            )..where((r) => r.id.equals(post.id)))
+                                            .write(
+                                              SocialPostsCompanion(
+                                                likes: Value(
+                                                  (post.likes + (liked ? -1 : 1))
+                                                      .clamp(0, 1000000),
+                                                ),
                                               ),
-                                            ),
-                                          );
-                                    });
-                                  },
-                                  icon: Icon(
-                                    liked
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    size: 17,
-                                    color: liked
-                                        ? AppColors.red
-                                        : AppColors.muted,
+                                            );
+                                      });
+                                    },
+                                    icon: Icon(
+                                      liked
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      size: 17,
+                                      color: liked
+                                          ? AppColors.redOf(context)
+                                          : AppColors.mutedOf(context),
+                                    ),
+                                    label: Text(
+                                      faDigits(post.likes),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                  label: Text(faDigits(post.likes)),
                                 ),
-                                TextButton.icon(
-                                  onPressed: () => _comment(post),
-                                  icon: const Icon(
-                                    Icons.chat_bubble_outline,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    english
-                                        ? 'Reply (${replies.length})'
-                                        : 'پاسخ ${faDigits(replies.length)}',
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: () => _comment(post),
+                                    icon: const Icon(
+                                      Icons.chat_bubble_outline,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      english
+                                          ? 'Reply (${replies.length})'
+                                          : 'پاسخ ${faDigits(replies.length)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                                 const Spacer(),
@@ -498,9 +510,17 @@ class _SocialShortcut extends StatelessWidget {
           children: [
             Icon(icon, color: Theme.of(context).colorScheme.primary, size: 23),
             const SizedBox(height: 9),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                title,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         ),

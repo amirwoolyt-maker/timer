@@ -16,36 +16,36 @@ extension AppSceneDetails on AppScene {
     AppScene.lantern => 'شب فانوس‌ها',
     AppScene.halloween => 'هالووین',
     AppScene.nowruz => 'جشن نوروز',
-    AppScene.anime => 'غروب انیمه',
-    AppScene.kawaii => 'دنیای دخترانه',
+    AppScene.anime => 'دنیای انیمه',
+    AppScene.kawaii => 'دنیای کاوایی',
     AppScene.ocean => 'آرامش اقیانوس',
   };
   String get titleEn => switch (this) {
     AppScene.cosmic => 'Cosmic',
-    AppScene.lantern => 'Lantern night',
+    AppScene.lantern => 'Lantern festival',
     AppScene.halloween => 'Halloween',
     AppScene.nowruz => 'Nowruz garden',
-    AppScene.anime => 'Anime sunset',
+    AppScene.anime => 'Anime world',
     AppScene.kawaii => 'Kawaii dreams',
     AppScene.ocean => 'Ocean calm',
   };
   String get description => switch (this) {
-    AppScene.cosmic => 'ستاره‌های چشمک‌زن و سحابی آرام',
-    AppScene.lantern => 'فانوس چینی، ماه طلایی و کوهستان',
-    AppScene.halloween => 'کدوهای خندان، خفاش و ماهِ شب',
-    AppScene.nowruz => 'تم مناسبتی با لاله و شکوفه‌های بهاری',
-    AppScene.anime => 'ابرهای کمیک، شکوفهٔ ساکورا و افق شهر',
-    AppScene.kawaii => 'کارتونی و دخترانه؛ خرگوش، پاپیون و قلب',
-    AppScene.ocean => 'موج‌های نرم، حباب و ماهی‌های کوچک',
+    AppScene.cosmic => 'سحابی درخشان، شهاب‌سنگ و آسمان پرستاره',
+    AppScene.lantern => 'فانوس‌های طلایی، ماه کامل و کوهستان رویایی',
+    AppScene.halloween => 'کدوهای درخشان، قلعه جادویی و کرم‌های شب‌تاب',
+    AppScene.nowruz => 'باغ بهاری، شکوفه‌ها و سفرهٔ نوروزی',
+    AppScene.anime => 'اتاق مطالعه انیمه‌ای، پشت‌بام مدرسه و گلبرگ ساکورا',
+    AppScene.kawaii => 'پاستلی و فانتزی؛ ابرهای صورتی، قلب و ستاره',
+    AppScene.ocean => 'اعماق فیروزه‌ای، حباب‌های درخشان و نور خورشید',
   };
   String get descriptionEn => switch (this) {
-    AppScene.cosmic => 'Twinkling stars and a quiet nebula',
-    AppScene.lantern => 'Chinese lanterns, golden moon and mountains',
-    AppScene.halloween => 'Smiling pumpkins, bats and a midnight moon',
-    AppScene.nowruz => 'A seasonal garden of tulips and spring blossoms',
-    AppScene.anime => 'Comic clouds, sakura blossoms and a city skyline',
-    AppScene.kawaii => 'Cartoon bunnies, bows and floating hearts',
-    AppScene.ocean => 'Gentle waves, bubbles and tiny fish',
+    AppScene.cosmic => 'Glowing nebula, shooting stars and cosmic skies',
+    AppScene.lantern => 'Golden sky lanterns, moonrise and misty peaks',
+    AppScene.halloween => 'Glowing pumpkins, magic castle and fireflies',
+    AppScene.nowruz => 'Spring blossoms, lush garden and Nowruz glow',
+    AppScene.anime => 'Lo-fi anime study room, rooftop sky and sakura petals',
+    AppScene.kawaii => 'Pastel clouds, dreamy sparkles and floating hearts',
+    AppScene.ocean => 'Turquoise depths, rising bubbles and sunlit rays',
   };
   IconData get icon => switch (this) {
     AppScene.cosmic => Icons.auto_awesome_rounded,
@@ -56,51 +56,122 @@ extension AppSceneDetails on AppScene {
     AppScene.kawaii => Icons.favorite_rounded,
     AppScene.ocean => Icons.waves_rounded,
   };
+  String assetPath(bool dark) =>
+      'assets/themes/${name}_${dark ? 'dark' : 'light'}.webp';
+
   Color get accent => switch (this) {
-    AppScene.cosmic => const Color(0xFF10B981),
-    AppScene.lantern => const Color(0xFFEFBF69),
-    AppScene.halloween => const Color(0xFFFFA557),
-    AppScene.nowruz => const Color(0xFF62CBA2),
-    AppScene.anime => const Color(0xFFC3A0FF),
-    AppScene.kawaii => const Color(0xFFFFA8D4),
-    AppScene.ocean => const Color(0xFF6ED7EA),
+    AppScene.cosmic => const Color(0xFF2DD4BF),
+    AppScene.lantern => const Color(0xFFF6C46A),
+    AppScene.halloween => const Color(0xFFFF9F4A),
+    AppScene.nowruz => const Color(0xFF4ADE80),
+    AppScene.anime => const Color(0xFFD0A8FF),
+    AppScene.kawaii => const Color(0xFFFF9CD0),
+    AppScene.ocean => const Color(0xFF5CE1F5),
   };
+
   Color get lightAccent => switch (this) {
-    AppScene.cosmic => const Color(0xFF047857),
-    AppScene.lantern => const Color(0xFF9D442C),
-    AppScene.halloween => const Color(0xFF9E430F),
-    AppScene.nowruz => const Color(0xFF176B50),
-    AppScene.anime => const Color(0xFF7652AD),
-    AppScene.kawaii => const Color(0xFFA33B70),
-    AppScene.ocean => const Color(0xFF15677A),
+    AppScene.cosmic => const Color(0xFF0F766E),
+    AppScene.lantern => const Color(0xFFB44C2A),
+    AppScene.halloween => const Color(0xFFB3470E),
+    AppScene.nowruz => const Color(0xFF157347),
+    AppScene.anime => const Color(0xFF5B3EA8),
+    AppScene.kawaii => const Color(0xFFB02E6E),
+    AppScene.ocean => const Color(0xFF0E6D82),
   };
-  Color background(bool dark) => dark
+
+  Color secondaryAccent(bool dark) => dark
       ? switch (this) {
-          AppScene.cosmic => const Color(0xFF0A0A0C),
-          AppScene.lantern => const Color(0xFF1C1017),
-          AppScene.halloween => const Color(0xFF17101F),
-          AppScene.nowruz => const Color(0xFF0D1D1A),
-          AppScene.anime => const Color(0xFF18152C),
-          AppScene.kawaii => const Color(0xFF281B2C),
-          AppScene.ocean => const Color(0xFF091D2B),
+          AppScene.cosmic => const Color(0xFF818CF8),
+          AppScene.lantern => const Color(0xFFFB7185),
+          AppScene.halloween => const Color(0xFFC084FC),
+          AppScene.nowruz => const Color(0xFFFBBF24),
+          AppScene.anime => const Color(0xFFF472B6),
+          AppScene.kawaii => const Color(0xFFC4B5FD),
+          AppScene.ocean => const Color(0xFF38BDF8),
         }
       : switch (this) {
-          AppScene.cosmic => const Color(0xFFF4F8F6),
-          AppScene.lantern => const Color(0xFFFFF5E7),
-          AppScene.halloween => const Color(0xFFFFF3E7),
-          AppScene.nowruz => const Color(0xFFF0F8EB),
-          AppScene.anime => const Color(0xFFF5F0FC),
-          AppScene.kawaii => const Color(0xFFFFF0F7),
-          AppScene.ocean => const Color(0xFFEDF9FC),
+          AppScene.cosmic => const Color(0xFF4F46E5),
+          AppScene.lantern => const Color(0xFFD97706),
+          AppScene.halloween => const Color(0xFF7C3AED),
+          AppScene.nowruz => const Color(0xFF0D9488),
+          AppScene.anime => const Color(0xFF2563EB),
+          AppScene.kawaii => const Color(0xFF9333EA),
+          AppScene.ocean => const Color(0xFF0284C7),
         };
-  Color surface(bool dark) => Color.alphaBlend(
-    Colors.white.withValues(alpha: dark ? .035 : .8),
+
+  Color background(bool dark) => dark
+      ? switch (this) {
+          AppScene.cosmic => const Color(0xFF090B14),
+          AppScene.lantern => const Color(0xFF190E16),
+          AppScene.halloween => const Color(0xFF140D1E),
+          AppScene.nowruz => const Color(0xFF0B1A16),
+          AppScene.anime => const Color(0xFF121226),
+          AppScene.kawaii => const Color(0xFF211428),
+          AppScene.ocean => const Color(0xFF071926),
+        }
+      : switch (this) {
+          AppScene.cosmic => const Color(0xFFF1F7F8),
+          AppScene.lantern => const Color(0xFFFFF4E6),
+          AppScene.halloween => const Color(0xFFFFF2E6),
+          AppScene.nowruz => const Color(0xFFEDF9F0),
+          AppScene.anime => const Color(0xFFEEF5FF),
+          AppScene.kawaii => const Color(0xFFFFEFF7),
+          AppScene.ocean => const Color(0xFFEAF8FC),
+        };
+
+  List<Color> backdropFallback(bool dark) => dark
+      ? [
+          Color.alphaBlend(
+            secondaryAccent(true).withValues(alpha: .22),
+            background(true),
+          ),
+          background(true),
+        ]
+      : [
+          Color.alphaBlend(
+            secondaryAccent(false).withValues(alpha: .10),
+            background(false),
+          ),
+          background(false),
+        ];
+
+  /// Opaque surface for dialogs, menus and bottom sheets where readability must be absolute.
+  Color solidSurface(bool dark) => Color.alphaBlend(
+    (dark ? Colors.white : Colors.white).withValues(alpha: dark ? .085 : .92),
     background(dark),
   );
+
+  /// Semi-translucent glassmorphic surface so illustrated themes remain vivid behind cards.
+  Color surface(bool dark) => solidSurface(dark).withValues(
+    alpha: dark ? .78 : .83,
+  );
+
+  Color borderColor(bool dark) =>
+      (dark ? accent : lightAccent).withValues(alpha: dark ? .24 : .18);
+
+  /// Scene-aware hero gradient for greeting cards and headers in both Dark & Light modes.
+  List<Color> heroGradient(bool dark) {
+    final primary = dark ? accent : lightAccent;
+    final secondary = secondaryAccent(dark);
+    if (dark) {
+      return [
+        Color.alphaBlend(primary.withValues(alpha: .30), background(true))
+            .withValues(alpha: .88),
+        Color.alphaBlend(secondary.withValues(alpha: .24), background(true))
+            .withValues(alpha: .84),
+      ];
+    }
+    return [
+      primary.withValues(alpha: .90),
+      Color.lerp(primary, secondary, .55)!.withValues(alpha: .88),
+    ];
+  }
 }
 
 /// Decorative art only: excluded from accessibility and input. Passing progress
 /// from the shell keeps one shared, reduce-motion-aware animation controller.
+/// Keeps a single CustomPaint descendant for live particle effects over the
+/// static illustrated artwork RepaintBoundary.
 class SceneBackground extends StatelessWidget {
   const SceneBackground({
     required this.scene,
@@ -113,601 +184,406 @@ class SceneBackground extends StatelessWidget {
   final double progress;
   final bool dark;
   final bool preview;
+
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: ExcludeSemantics(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _ScenePainter(
-            scene,
-            MediaQuery.maybeOf(context)?.disableAnimations == true
-                ? 0
-                : progress,
-            dark,
-            preview,
-          ),
-          child: const SizedBox.expand(),
+  Widget build(BuildContext context) {
+    final effectiveProgress =
+        MediaQuery.maybeOf(context)?.disableAnimations == true
+        ? 0.0
+        : progress;
+    final base = scene.background(dark);
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Stack(
+          alignment: Alignment.topLeft,
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: scene.backdropFallback(dark),
+                  ),
+                ),
+                child: Stack(
+                  alignment: Alignment.topLeft,
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(
+                      scene.assetPath(dark),
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      gaplessPlayback: true,
+                      cacheWidth: preview ? 380 : 762,
+                      filterQuality: FilterQuality.medium,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.36, 0.74, 1.0],
+                          colors: dark
+                              ? [
+                                  base.withValues(alpha: preview ? .08 : .30),
+                                  base.withValues(alpha: preview ? .04 : .22),
+                                  base.withValues(alpha: preview ? .18 : .42),
+                                  base.withValues(alpha: preview ? .36 : .62),
+                                ]
+                              : [
+                                  base.withValues(alpha: preview ? .05 : .24),
+                                  base.withValues(alpha: preview ? .03 : .18),
+                                  base.withValues(alpha: preview ? .14 : .34),
+                                  base.withValues(alpha: preview ? .28 : .48),
+                                ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: _SceneParticlePainter(
+                  scene,
+                  effectiveProgress,
+                  dark,
+                  preview,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-class _ScenePainter extends CustomPainter {
-  const _ScenePainter(this.scene, this.progress, this.dark, this.preview);
+class _SceneParticlePainter extends CustomPainter {
+  const _SceneParticlePainter(
+    this.scene,
+    this.progress,
+    this.dark,
+    this.preview,
+  );
   final AppScene scene;
   final double progress;
   final bool dark, preview;
-  double get drift => math.sin(progress * math.pi * 2);
-  Color shade(Color color, [double opacity = 1]) =>
-      color.withValues(alpha: opacity * (preview ? 1 : (dark ? .65 : .64)));
+
+  double get _phase => progress * math.pi * 2;
+  double get _drift => math.sin(_phase);
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = scene.background(dark),
-    );
-    // Normalized art keeps illustrations legible in thumbnails and on tablets.
+    if (size.isEmpty) return;
     canvas.save();
     canvas.scale(size.width / 400, size.height / 800);
     switch (scene) {
       case AppScene.cosmic:
-        _cosmic(canvas);
+        _paintCosmic(canvas);
       case AppScene.lantern:
-        _lanternScene(canvas);
+        _paintLantern(canvas);
       case AppScene.halloween:
-        _halloween(canvas);
+        _paintHalloween(canvas);
       case AppScene.nowruz:
-        _nowruz(canvas);
+        _paintNowruz(canvas);
       case AppScene.anime:
-        _anime(canvas);
+        _paintAnime(canvas);
       case AppScene.kawaii:
-        _kawaii(canvas);
+        _paintKawaii(canvas);
       case AppScene.ocean:
-        _ocean(canvas);
+        _paintOcean(canvas);
     }
     canvas.restore();
   }
 
-  void _glow(Canvas c, Offset point, Color color, double radius) {
-    c.drawCircle(
-      point,
-      radius,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: dark ? .16 : .11),
-            Colors.transparent,
-          ],
-        ).createShader(Rect.fromCircle(center: point, radius: radius)),
-    );
+  void _paintSparkle(Canvas c, Offset p, double r, Color color) {
+    final path = Path()
+      ..moveTo(p.dx, p.dy - r)
+      ..quadraticBezierTo(p.dx, p.dy, p.dx + r, p.dy)
+      ..quadraticBezierTo(p.dx, p.dy, p.dx, p.dy + r)
+      ..quadraticBezierTo(p.dx, p.dy, p.dx - r, p.dy)
+      ..quadraticBezierTo(p.dx, p.dy, p.dx, p.dy - r)
+      ..close();
+    c.drawPath(path, Paint()..color = color);
   }
 
-  void _line(Canvas c, Offset a, Offset b, Color color, [double width = 1]) =>
-      c.drawLine(
-        a,
-        b,
-        Paint()
-          ..color = color
-          ..strokeWidth = width
-          ..strokeCap = StrokeCap.round,
-      );
-  void _cosmic(Canvas c) {
-    _glow(c, const Offset(320, 100), scene.accent, 320);
-    _glow(c, const Offset(30, 650), const Color(0xFF7467DF), 290);
-    final random = math.Random(1947);
-    for (var i = 0; i < 105; i++) {
-      final p = Offset(random.nextDouble() * 400, random.nextDouble() * 800);
-      final r = .5 + random.nextDouble() * 1.1;
-      final alpha = .25 + .35 * (.5 + .5 * math.sin(progress * 6.28 + i));
-      final color = (dark ? const Color(0xFFD5EFE9) : const Color(0xFF426E66))
-          .withValues(alpha: alpha);
-      c.drawCircle(p, r, Paint()..color = color);
-      if (i % 13 == 0) {
-        _line(c, p - const Offset(0, 4), p + const Offset(0, 4), color, .6);
-        _line(c, p - const Offset(4, 0), p + const Offset(4, 0), color, .6);
-      }
-    }
+  void _paintPetal(
+    Canvas c,
+    Offset p,
+    double size,
+    double angle,
+    Color color,
+  ) {
+    c.save();
+    c.translate(p.dx, p.dy);
+    c.rotate(angle);
+    final path = Path()
+      ..moveTo(0, -size)
+      ..cubicTo(size * .9, -size * .4, size * .8, size * .6, 0, size)
+      ..cubicTo(-size * .8, size * .6, -size * .9, -size * .4, 0, -size)
+      ..close();
+    c.drawPath(path, Paint()..color = color);
+    c.restore();
   }
 
-  void _moon(Canvas c, Offset p, double radius, Color color) {
-    _glow(c, p, color, radius * 4);
-    c.drawCircle(p, radius, Paint()..color = shade(color, .7));
-    for (var i = 0; i < 4; i++) {
-      c.drawCircle(
-        p +
-            Offset(
-              -radius * .5 + i * radius * .25,
-              radius * .25 * (i.isEven ? 1 : -1),
-            ),
-        radius * .1,
-        Paint()..color = shade(scene.background(dark), .2),
-      );
-    }
-  }
-
-  void _lanternScene(Canvas c) {
-    const gold = Color(0xFFE7BC71), red = Color(0xFFDD554D);
-    _moon(c, const Offset(302, 95), 39, gold);
-    _line(c, const Offset(0, 15), const Offset(400, 35), shade(gold, .55), 1.2);
-    for (final item in [
-      (62.0, 80.0, 1.0),
-      (182.0, 47.0, .7),
-      (363.0, 165.0, .65),
-    ]) {
-      c.save();
-      c.translate(item.$1 + drift * 3, item.$2);
-      c.scale(item.$3);
-      _line(c, const Offset(0, -80), const Offset(0, -27), shade(gold, .55));
-      c.drawOval(
-        const Rect.fromLTWH(-25, -25, 50, 65),
-        Paint()..color = shade(red, .72),
-      );
-      for (final x in [-13.0, 0.0, 13.0]) {
-        c.drawOval(
-          Rect.fromCenter(
-            center: const Offset(0, 7),
-            width: 20 + x.abs(),
-            height: 62,
-          ),
-          Paint()
-            ..color = shade(gold, .25)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = .8,
-        );
-      }
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-17, -28, 34, 6),
-          const Radius.circular(2),
-        ),
-        Paint()..color = shade(gold, .85),
-      );
-      c.drawRect(
-        const Rect.fromLTWH(-14, 38, 28, 5),
-        Paint()..color = shade(gold, .85),
-      );
-      _line(c, const Offset(0, 44), const Offset(0, 61), shade(gold, .8));
-      for (var i = -3; i <= 3; i++) {
-        _line(c, Offset(i * 1.4, 61), Offset(i * 1.6, 78), shade(red, .7));
-      }
-      c.restore();
-    }
-    for (var layer = 0; layer < 3; layer++) {
-      final base = 780.0 - layer * 25;
-      final path = Path()
-        ..moveTo(0, 800)
-        ..lineTo(0, base);
-      for (var x = 0.0; x <= 440; x += 40) {
-        path.lineTo(x, base - 28 - math.sin(x / 65 + layer) * (30 + layer * 8));
-      }
-      path
-        ..lineTo(400, 800)
-        ..close();
-      c.drawPath(path, Paint()..color = shade(red, .07 + layer * .035));
-    }
-    // A small tiered pavilion, rather than another star-field silhouette.
-    for (var i = 0; i < 3; i++) {
-      final y = 692.0 + i * 25;
-      final half = 21.0 + i * 10;
-      final roof = Path()
-        ..moveTo(325 - half, y + 9)
-        ..quadraticBezierTo(325, y + 7, 325, y - 10)
-        ..quadraticBezierTo(325, y + 7, 325 + half, y + 9)
-        ..close();
-      c.drawPath(roof, Paint()..color = shade(gold, .3));
-      c.drawRect(
-        Rect.fromLTWH(315, y + 9, 20, 15),
-        Paint()..color = shade(red, .3),
-      );
-    }
-  }
-
-  void _bat(Canvas c, Offset p, double scale) {
+  void _paintHeart(Canvas c, Offset p, double scale, Color color) {
     c.save();
     c.translate(p.dx, p.dy);
     c.scale(scale);
     final path = Path()
-      ..moveTo(0, 1)
-      ..quadraticBezierTo(-9, -16, -23, -9)
-      ..quadraticBezierTo(-16, -2, -17, 6)
-      ..quadraticBezierTo(-10, 0, -5, 8)
-      ..lineTo(0, 4)
-      ..lineTo(5, 8)
-      ..quadraticBezierTo(10, 0, 17, 6)
-      ..quadraticBezierTo(16, -2, 23, -9)
-      ..quadraticBezierTo(9, -16, 0, 1)
+      ..moveTo(0, 8)
+      ..cubicTo(-16, -2, -8, -14, 0, -6)
+      ..cubicTo(8, -14, 16, -2, 0, 8)
       ..close();
-    c.drawPath(
-      path,
-      Paint()
-        ..color = shade(
-          dark ? const Color(0xFFA395BC) : const Color(0xFF483459),
-          .5,
-        ),
-    );
+    c.drawPath(path, Paint()..color = color);
     c.restore();
   }
 
-  void _pumpkin(Canvas c, Offset p, double scale) {
-    c.save();
-    c.translate(p.dx, p.dy);
-    c.scale(scale);
-    const orange = Color(0xFFED853D);
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-4, -38, 8, 16),
-        const Radius.circular(3),
-      ),
-      Paint()..color = shade(const Color(0xFF80A27B), .8),
-    );
-    c.drawOval(
-      const Rect.fromLTWH(-38, -27, 76, 55),
-      Paint()..color = shade(orange, .8),
-    );
-    for (var x = -2; x <= 2; x++) {
-      c.drawOval(
-        Rect.fromCenter(
-          center: const Offset(0, 0),
-          width: 24 + x.abs() * 19,
-          height: 54,
-        ),
-        Paint()
-          ..color = shade(const Color(0xFF7C3F27), .3)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
-    }
-    for (final x in [-14.0, 14.0]) {
-      c.drawPath(
-        Path()
-          ..moveTo(x, -15)
-          ..lineTo(x - 7, -3)
-          ..lineTo(x + 7, -3)
-          ..close(),
-        Paint()..color = shade(const Color(0xFFFFE4A0), .95),
-      );
-    }
-    c.drawArc(
-      const Rect.fromLTWH(-18, -1, 36, 20),
-      0,
-      math.pi,
-      false,
-      Paint()
-        ..color = shade(const Color(0xFF5F332D), .9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
-    );
-    c.restore();
-  }
-
-  void _halloween(Canvas c) {
-    _moon(c, const Offset(312, 100), 48, const Color(0xFFE0CAA2));
-    _bat(c, Offset(67 + drift * 6, 80), .8);
-    _bat(c, Offset(224 - drift * 5, 154), .65);
-    _bat(c, Offset(365 + drift * 3, 229), .45);
-    final branch = Paint()
-      ..color = shade(const Color(0xFF9E76B3), .24)
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round;
-    c.drawPath(
-      Path()
-        ..moveTo(0, 600)
-        ..lineTo(12, 400)
-        ..lineTo(2, 300)
-        ..moveTo(10, 460)
-        ..lineTo(54, 419)
-        ..lineTo(73, 359)
-        ..moveTo(54, 419)
-        ..lineTo(85, 420),
-      branch,
-    );
-    _pumpkin(c, const Offset(52, 743), .95);
-    _pumpkin(c, const Offset(344, 768), .7);
-    for (var i = 0; i < 12; i++) {
-      c.drawCircle(
-        Offset((i * 93) % 400, 670 + math.sin(i * 1.6 + progress * 6.28) * 25),
-        1.6,
-        Paint()..color = shade(scene.accent, .4),
-      );
-    }
-  }
-
-  void _flower(Canvas c, Offset p, double r, Color color) {
-    for (var i = 0; i < 5; i++) {
-      final a = i * math.pi * 2 / 5;
-      c.drawCircle(
-        p + Offset(math.cos(a), math.sin(a)) * r * .56,
-        r * .48,
-        Paint()..color = shade(color, .75),
-      );
-    }
-    c.drawCircle(
-      p,
-      r * .19,
-      Paint()..color = shade(const Color(0xFFFFDA83), .9),
-    );
-  }
-
-  void _nowruz(Canvas c) {
-    _glow(c, const Offset(230, 30), const Color(0xFFEBCE75), 250);
-    final branch = Path()
-      ..moveTo(-10, 95)
-      ..quadraticBezierTo(85, 93, 159, 8)
-      ..moveTo(50, 82)
-      ..quadraticBezierTo(69, 45, 54, 11)
-      ..moveTo(97, 51)
-      ..quadraticBezierTo(141, 62, 181, 45);
-    c.drawPath(
-      branch,
-      Paint()
-        ..color = shade(const Color(0xFF967961), .7)
-        ..strokeWidth = 2.7
-        ..style = PaintingStyle.stroke,
-    );
-    for (final p in [
-      const Offset(22, 89),
-      const Offset(56, 39),
-      const Offset(91, 59),
-      const Offset(127, 32),
-      const Offset(161, 49),
-    ]) {
-      _flower(c, p + Offset(0, drift * 1.7), 10, const Color(0xFFF0B6CB));
-    }
-    for (var i = 0; i < 8; i++) {
-      final x = 12.0 + i * 55;
-      final y = 762.0 + math.sin(i * 2) * 17;
-      _line(
-        c,
-        Offset(x, 810),
-        Offset(x + drift * 2, y - 25),
-        shade(const Color(0xFF5CA081), .5),
-        2,
-      );
-      final leaf = Path()
-        ..moveTo(x, 795)
-        ..quadraticBezierTo(x - 26, 779, x - 17, 766)
-        ..quadraticBezierTo(x, 773, x, 795);
-      c.drawPath(leaf, Paint()..color = shade(const Color(0xFF6BAE80), .4));
-      final tulip = Path()
-        ..moveTo(x - 12, y - 35)
-        ..lineTo(x - 4, y - 29)
-        ..lineTo(x, y - 40)
-        ..lineTo(x + 5, y - 29)
-        ..lineTo(x + 13, y - 35)
-        ..quadraticBezierTo(x + 13, y - 12, x, y - 13)
-        ..quadraticBezierTo(x - 12, y - 12, x - 12, y - 35)
-        ..close();
-      c.drawPath(
-        tulip,
-        Paint()
-          ..color = shade(
-            i.isEven ? const Color(0xFFEE92A1) : const Color(0xFFE5BD65),
-            .72,
-          ),
-      );
-    }
-    for (var i = 0; i < 10; i++) {
-      final p = Offset(30.0 + i * 42, 165.0 + (i * 97) % 420 + drift * 4);
-      c.drawOval(
-        Rect.fromCenter(center: p, width: 4, height: 8),
-        Paint()..color = shade(const Color(0xFFDFA0B6), .3),
-      );
-    }
-  }
-
-  void _cloud(Canvas c, Offset p, double scale, Color color) {
-    c.save();
-    c.translate(p.dx, p.dy);
-    c.scale(scale);
-    final paint = Paint()..color = shade(color, .45);
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-45, 0, 90, 20),
-        const Radius.circular(12),
-      ),
-      paint,
-    );
-    c.drawCircle(const Offset(-20, 0), 17, paint);
-    c.drawCircle(const Offset(5, -8), 25, paint);
-    c.drawCircle(const Offset(27, 0), 15, paint);
-    c.restore();
-  }
-
-  void _anime(Canvas c) {
-    _glow(c, const Offset(290, 120), const Color(0xFFEC91B8), 250);
-    _moon(c, const Offset(312, 110), 39, const Color(0xFFE5AACA));
-    _cloud(c, Offset(75 + drift * 4, 75), 1.25, const Color(0xFFA08EBB));
-    _cloud(c, Offset(275 - drift * 3, 208), .8, const Color(0xFFBAA0D1));
-    final mountains = Path()
-      ..moveTo(0, 800)
-      ..lineTo(0, 737)
-      ..lineTo(91, 679)
-      ..lineTo(157, 745)
-      ..lineTo(251, 667)
-      ..lineTo(400, 760)
-      ..lineTo(400, 800)
-      ..close();
-    c.drawPath(mountains, Paint()..color = shade(const Color(0xFF8E76B7), .18));
-    for (var i = 0; i < 18; i++) {
-      final x = i * 24.0;
-      final h = 20.0 + (i * 29) % 48;
-      c.drawRect(
-        Rect.fromLTWH(x, 810 - h, 18, h),
-        Paint()..color = shade(const Color(0xFF8976AC), .24),
-      );
-      if (i % 3 == 0) {
-        _line(
-          c,
-          Offset(x + 9, 810 - h),
-          Offset(x + 9, 795 - h),
-          shade(const Color(0xFF8976AC), .3),
-        );
-      }
-    }
-    // Comic framing and floating sakura are distinct from the cosmic theme.
-    _line(
-      c,
-      const Offset(2, 246),
-      const Offset(77, 226),
-      shade(const Color(0xFFB39BD9), .22),
-    );
-    _line(
-      c,
-      const Offset(1, 255),
-      const Offset(53, 240),
-      shade(const Color(0xFFB39BD9), .15),
-    );
-    for (var i = 0; i < 14; i++) {
-      final p = Offset(
-        (i * 137 % 400).toDouble(),
-        50.0 + (i * 89) % 650 + drift * 4,
-      );
-      if (i % 4 == 0) {
-        _flower(c, p, 5, const Color(0xFFE4A0C0));
+  void _paintCosmic(Canvas c) {
+    final random = math.Random(2026);
+    final count = preview ? 26 : 52;
+    for (var i = 0; i < count; i++) {
+      final x = random.nextDouble() * 400;
+      final y = random.nextDouble() * 760;
+      final r = 0.8 + random.nextDouble() * 1.8;
+      final twinkle = 0.25 + 0.65 * (0.5 + 0.5 * math.sin(_phase + i * 1.3));
+      final tint = i % 5 == 0
+          ? scene.accent
+          : (dark ? const Color(0xFFE0F2FE) : const Color(0xFF0F766E));
+      final color = tint.withValues(alpha: twinkle * (dark ? .85 : .5));
+      if (i % 7 == 0) {
+        _paintSparkle(c, Offset(x, y), r * 3.0, color);
       } else {
-        c.drawOval(
-          Rect.fromCenter(center: p, width: 4, height: 8),
-          Paint()..color = shade(const Color(0xFFE4A0C0), .35),
+        c.drawCircle(Offset(x, y), r, Paint()..color = color);
+      }
+    }
+    // Diagonal shooting star sweeping smoothly across upper sky.
+    final t = (progress * 1.6) % 1.0;
+    final start = Offset(340 - t * 230, 80 + t * 145);
+    final tail = start + const Offset(56, -34);
+    final shootAlpha = math.sin(t * math.pi) * (dark ? .8 : .45);
+    final shootColor = (dark ? Colors.white : scene.lightAccent).withValues(
+      alpha: shootAlpha,
+    );
+    c.drawLine(
+      start,
+      tail,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [shootColor, Colors.transparent],
+        ).createShader(Rect.fromPoints(start, tail))
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+    c.drawCircle(start, 2.2, Paint()..color = shootColor);
+  }
+
+  void _paintLantern(Canvas c) {
+    final random = math.Random(709);
+    final count = preview ? 18 : 34;
+    for (var i = 0; i < count; i++) {
+      final baseX = random.nextDouble() * 400;
+      final baseY = random.nextDouble() * 800;
+      final speed = 0.35 + (i % 4) * 0.18;
+      final y = (baseY - progress * 220 * speed) % 820;
+      final drawY = y < 0 ? y + 820 : y;
+      final x = baseX + math.sin(_phase + i) * (8 + i % 7);
+      final r = 1.4 + (i % 3) * 0.9;
+      final pulse = 0.35 + 0.55 * (0.5 + 0.5 * math.sin(_phase * 1.4 + i));
+      final ember = i.isEven
+          ? const Color(0xFFFFD580)
+          : const Color(0xFFFF965A);
+      final glowColor = ember.withValues(alpha: pulse * (dark ? .35 : .24));
+      c.drawCircle(Offset(x, drawY), r * 3.6, Paint()..color = glowColor);
+      c.drawCircle(
+        Offset(x, drawY),
+        r,
+        Paint()..color = ember.withValues(alpha: pulse * (dark ? .88 : .65)),
+      );
+    }
+  }
+
+  void _paintHalloween(Canvas c) {
+    final random = math.Random(1031);
+    final count = preview ? 16 : 30;
+    for (var i = 0; i < count; i++) {
+      final bx = random.nextDouble() * 400;
+      final by = 90 + random.nextDouble() * 680;
+      final x = bx + math.sin(_phase + i * 1.7) * 16;
+      final y = by + math.cos(_phase + i * 1.3) * 14;
+      final pulse = 0.2 + 0.75 * (0.5 + 0.5 * math.sin(_phase * 1.5 + i * 2.1));
+      final color = i % 3 == 0
+          ? const Color(0xFFC084FC)
+          : const Color(0xFFFFB454);
+      final r = 1.6 + (i % 3) * 0.8;
+      c.drawCircle(
+        Offset(x, y),
+        r * 4.2,
+        Paint()..color = color.withValues(alpha: pulse * (dark ? .26 : .18)),
+      );
+      c.drawCircle(
+        Offset(x, y),
+        r,
+        Paint()..color = color.withValues(alpha: pulse * (dark ? .9 : .65)),
+      );
+    }
+  }
+
+  void _paintNowruz(Canvas c) {
+    final random = math.Random(1405);
+    final count = preview ? 16 : 30;
+    for (var i = 0; i < count; i++) {
+      final bx = random.nextDouble() * 400;
+      final by = random.nextDouble() * 800;
+      final y = (by + progress * 150 * (0.5 + (i % 3) * 0.25)) % 820;
+      final x = (bx + progress * 75 + math.sin(_phase + i) * 14) % 410;
+      final angle = _phase * 0.7 + i * 0.9;
+      final color = i % 3 == 0
+          ? const Color(0xFFFFC7DB)
+          : i % 3 == 1
+          ? const Color(0xFFFFF3C4)
+          : const Color(0xFFA7F3D0);
+      _paintPetal(
+        c,
+        Offset(x, y),
+        3.5 + (i % 3) * 1.2,
+        angle,
+        color.withValues(alpha: dark ? .72 : .66),
+      );
+    }
+  }
+
+  void _paintAnime(Canvas c) {
+    final random = math.Random(2025);
+    final count = preview ? 18 : 34;
+    for (var i = 0; i < count; i++) {
+      final bx = random.nextDouble() * 400;
+      final by = random.nextDouble() * 800;
+      final speed = 0.5 + (i % 4) * 0.22;
+      final y = (by + progress * 180 * speed) % 820;
+      final x =
+          (bx - progress * 90 * speed + math.sin(_phase + i * 1.1) * 16) % 420;
+      final drawX = x < -10 ? x + 420 : x;
+      final angle = _phase + i * 1.2;
+      final petalColor = i % 4 == 0
+          ? const Color(0xFFFFD6E8)
+          : const Color(0xFFFFA8CE);
+      _paintPetal(
+        c,
+        Offset(drawX, y),
+        3.8 + (i % 3) * 1.3,
+        angle,
+        petalColor.withValues(alpha: dark ? .78 : .74),
+      );
+      if (i % 5 == 0) {
+        final twinkle = 0.3 + 0.6 * (0.5 + 0.5 * math.sin(_phase + i));
+        _paintSparkle(
+          c,
+          Offset((bx + 60) % 390, (by + 40) % 750),
+          4.2,
+          (dark ? const Color(0xFFE9D5FF) : Colors.white).withValues(
+            alpha: twinkle * .75,
+          ),
         );
       }
     }
   }
 
-  void _heart(Canvas c, Offset p, double scale, Color color) {
-    c.save();
-    c.translate(p.dx, p.dy);
-    c.scale(scale);
-    final heart = Path()
-      ..moveTo(0, 11)
-      ..cubicTo(-25, -3, -12, -20, 0, -9)
-      ..cubicTo(12, -20, 25, -3, 0, 11)
-      ..close();
-    c.drawPath(heart, Paint()..color = shade(color, .55));
-    c.restore();
-  }
-
-  void _kawaii(Canvas c) {
-    const pink = Color(0xFFECA2CA), cream = Color(0xFFE9D6E9);
-    _glow(c, const Offset(195, 62), pink, 300);
-    _cloud(c, const Offset(65, 91), 1.3, pink);
-    _cloud(c, const Offset(329, 174), .9, const Color(0xFFB6B0E0));
-    for (var i = 0; i < 9; i++) {
-      _heart(
-        c,
-        Offset(20.0 + i * 48, 32 + (i * 119) % 670 + drift * 4),
-        i.isEven ? .38 : .24,
-        i.isEven ? pink : const Color(0xFFAEA1DE),
-      );
-    }
-    // A hand-drawn cartoon bunny with long ears, face, cheeks and bow.
-    c.save();
-    c.translate(331, 730);
-    final fur = Paint()..color = shade(cream, .55);
-    c.drawOval(const Rect.fromLTWH(-23, -83, 18, 58), fur);
-    c.drawOval(const Rect.fromLTWH(7, -86, 18, 61), fur);
-    c.drawOval(
-      const Rect.fromLTWH(-18, -77, 8, 43),
-      Paint()..color = shade(pink, .52),
-    );
-    c.drawOval(
-      const Rect.fromLTWH(12, -79, 8, 43),
-      Paint()..color = shade(pink, .52),
-    );
-    c.drawOval(const Rect.fromLTWH(-37, -38, 74, 64), fur);
-    final face = shade(
-      dark ? const Color(0xFF38243D) : const Color(0xFF7B5274),
-      .8,
-    );
-    c.drawCircle(const Offset(-12, -12), 2.4, Paint()..color = face);
-    c.drawCircle(const Offset(12, -12), 2.4, Paint()..color = face);
-    _line(c, const Offset(-3, -3), const Offset(0, 0), face, 1.3);
-    _line(c, const Offset(0, 0), const Offset(3, -3), face, 1.3);
-    c.drawOval(
-      const Rect.fromLTWH(-25, -7, 13, 6),
-      Paint()..color = shade(pink, .65),
-    );
-    c.drawOval(
-      const Rect.fromLTWH(13, -7, 13, 6),
-      Paint()..color = shade(pink, .65),
-    );
-    final bow = Path()
-      ..moveTo(20, -28)
-      ..lineTo(2, -37)
-      ..quadraticBezierTo(-2, -25, 4, -18)
-      ..close()
-      ..moveTo(20, -28)
-      ..lineTo(36, -40)
-      ..quadraticBezierTo(44, -29, 38, -21)
-      ..close();
-    c.drawPath(bow, Paint()..color = shade(pink, .9));
-    c.drawCircle(
-      const Offset(20, -28),
-      5,
-      Paint()..color = shade(const Color(0xFFCF75A6), .9),
-    );
-    c.restore();
-    // Scalloped stationery edge.
-    for (var i = 0; i < 14; i++) {
-      c.drawCircle(
-        Offset(i * 32.0, 809),
-        18,
-        Paint()..color = shade(pink, .11),
-      );
-    }
-  }
-
-  void _ocean(Canvas c) {
-    _glow(c, const Offset(320, 70), const Color(0xFF5BC8DB), 320);
-    for (var i = 0; i < 16; i++) {
-      final p = Offset(
-        15.0 + (i * 109) % 380,
-        50.0 + (i * 89) % 700 - drift * (i % 3 + 1) * 3,
-      );
-      c.drawCircle(
-        p,
-        2.0 + i % 4,
-        Paint()
-          ..color = shade(const Color(0xFF87D9E8), .18)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = .8,
-      );
-    }
-    for (var layer = 0; layer < 4; layer++) {
-      final y = 713.0 + layer * 25;
-      final path = Path()
-        ..moveTo(0, 800)
-        ..lineTo(0, y);
-      for (var x = 0.0; x <= 420; x += 10) {
-        path.lineTo(x, y + math.sin(x / 65 + progress * 6.28 + layer) * 13);
+  void _paintKawaii(Canvas c) {
+    final random = math.Random(888);
+    final count = preview ? 16 : 28;
+    for (var i = 0; i < count; i++) {
+      final x = random.nextDouble() * 380 + 10;
+      final baseY = random.nextDouble() * 760 + 20;
+      final y = baseY + _drift * (6 + i % 8) * (i.isEven ? 1 : -1);
+      final pulse = 0.35 + 0.55 * (0.5 + 0.5 * math.sin(_phase + i * 1.4));
+      final color = i % 3 == 0
+          ? const Color(0xFFFFA6D6)
+          : i % 3 == 1
+          ? const Color(0xFFC4B5FD)
+          : const Color(0xFFFDE68A);
+      if (i % 3 == 0) {
+        _paintHeart(
+          c,
+          Offset(x, y),
+          0.32 + (i % 2) * 0.14,
+          color.withValues(alpha: pulse * (dark ? .72 : .58)),
+        );
+      } else {
+        _paintSparkle(
+          c,
+          Offset(x, y),
+          4.0 + (i % 3) * 1.6,
+          color.withValues(alpha: pulse * (dark ? .82 : .65)),
+        );
       }
-      path
-        ..lineTo(400, 800)
+    }
+  }
+
+  void _paintOcean(Canvas c) {
+    // Soft diagonal underwater sun shafts at the top.
+    final rayAlpha = dark ? .07 : .11;
+    for (var i = 0; i < 3; i++) {
+      final shift = _drift * 10;
+      final startX = 65.0 + i * 115 + shift;
+      final ray = Path()
+        ..moveTo(startX, 0)
+        ..lineTo(startX + 42, 0)
+        ..lineTo(startX - 55, 420)
+        ..lineTo(startX - 110, 420)
         ..close();
       c.drawPath(
-        path,
-        Paint()..color = shade(const Color(0xFF52B6CE), .08 + layer * .04),
+        ray,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0xFFA5F3FC).withValues(alpha: rayAlpha),
+              Colors.transparent,
+            ],
+          ).createShader(const Rect.fromLTWH(0, 0, 400, 420)),
       );
     }
-    for (var i = 0; i < 4; i++) {
-      final p = Offset(45.0 + i * 83 + drift * 3, 130.0 + (i * 171) % 550);
-      c.drawOval(
-        Rect.fromCenter(center: p, width: 17, height: 8),
-        Paint()..color = shade(const Color(0xFF7CCDDC), .35),
+    // Rising translucent bubbles with tiny highlights.
+    final random = math.Random(404);
+    final count = preview ? 16 : 30;
+    for (var i = 0; i < count; i++) {
+      final bx = random.nextDouble() * 380 + 10;
+      final by = random.nextDouble() * 800;
+      final speed = 0.4 + (i % 4) * 0.2;
+      final rawY = (by - progress * 240 * speed) % 820;
+      final y = rawY < 0 ? rawY + 820 : rawY;
+      final x = bx + math.sin(_phase + i) * 7;
+      final r = 2.4 + (i % 4) * 1.5;
+      final bubbleColor = (dark
+              ? const Color(0xFFA5F3FC)
+              : const Color(0xFF0E7490))
+          .withValues(alpha: dark ? .38 : .32);
+      c.drawCircle(
+        Offset(x, y),
+        r,
+        Paint()
+          ..color = bubbleColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
       );
-      c.drawPath(
-        Path()
-          ..moveTo(p.dx + 7, p.dy)
-          ..lineTo(p.dx + 14, p.dy - 5)
-          ..lineTo(p.dx + 14, p.dy + 5)
-          ..close(),
-        Paint()..color = shade(const Color(0xFF7CCDDC), .35),
+      c.drawCircle(
+        Offset(x - r * .3, y - r * .3),
+        r * .25,
+        Paint()..color = Colors.white.withValues(alpha: dark ? .55 : .6),
       );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ScenePainter oldDelegate) =>
+  bool shouldRepaint(covariant _SceneParticlePainter oldDelegate) =>
       oldDelegate.scene != scene ||
       oldDelegate.progress != progress ||
       oldDelegate.dark != dark ||

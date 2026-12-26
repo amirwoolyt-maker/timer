@@ -18,6 +18,7 @@ import 'data/online/online_backend.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const ProviderScope(child: RahyarApp()));
 }
 
@@ -37,14 +38,7 @@ class RahyarApp extends ConsumerWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: const SessionGate(),
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-          systemNavigationBarColor: scene.background(dark),
-          systemNavigationBarIconBrightness:
-              dark ? Brightness.light : Brightness.dark,
-        ),
+        value: buildSystemOverlayStyle(dark: dark, scene: scene),
         child: Directionality(
           textDirection: english ? TextDirection.ltr : TextDirection.rtl,
           child: child ?? const SizedBox.shrink(),
@@ -93,6 +87,11 @@ class _SessionGateState extends ConsumerState<SessionGate>
   }
 
   @override
+  void didChangeMetrics() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _alarmCheck != null) {
       _checkAlarm();
@@ -111,7 +110,7 @@ class _SessionGateState extends ConsumerState<SessionGate>
     return Scaffold(
       body: SafeArea(
         child: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -126,6 +125,7 @@ class _SessionGateState extends ConsumerState<SessionGate>
                       : (english
                             ? 'Could not check your account'
                             : 'بررسی حساب انجام نشد'),
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
@@ -215,46 +215,70 @@ class _AccountLandingState extends ConsumerState<AccountLanding>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Stack(
-      children: [
-        Positioned.fill(
-          child: AnimatedBuilder(
-            animation: _stars,
-            builder: (context, _) => CosmicGlow(
-              _stars.value,
-              dark: Theme.of(context).brightness == Brightness.dark,
+  Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _stars,
+              builder: (context, _) => CosmicGlow(
+                _stars.value,
+                dark: Theme.of(context).brightness == Brightness.dark,
+              ),
             ),
           ),
-        ),
-        SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: widget.loading
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const RahyarLogo(size: 56, showBadge: true),
-                        const SizedBox(height: 18),
-                        Text(
-                          ref.watch(languageProvider) ? 'Rahyar' : 'راهیار',
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        const CircularProgressIndicator(),
-                      ],
-                    )
-                  : const AccountPage(),
+          SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 500),
+                    child: widget.loading
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const RahyarLogo(size: 56, showBadge: true),
+                              const SizedBox(height: 18),
+                              Text(
+                                english ? 'Rahyar' : 'راهیار',
+                                style: const TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              const CircularProgressIndicator(),
+                            ],
+                          )
+                        : const AccountPage(),
+                  ),
+                ),
+                PositionedDirectional(
+                  top: 8,
+                  end: 10,
+                  child: IconButton(
+                    key: const Key('open-settings'),
+                    tooltip: english ? 'Settings' : 'تنظیمات',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.surface,
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SettingsPage(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.settings_rounded, size: 22),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class AppShell extends ConsumerStatefulWidget {
@@ -314,6 +338,11 @@ class _AppShellState extends ConsumerState<AppShell>
     } finally {
       _checkingNativeAlarm = false;
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -414,6 +443,7 @@ class _AppShellState extends ConsumerState<AppShell>
                   DropdownButtonFormField<String>(
                     key: const Key('onboarding-grade'),
                     isExpanded: true,
+                    menuMaxHeight: 300,
                     initialValue: selected,
                     hint: Text(english ? 'Choose a level' : 'انتخاب پایه'),
                     items: educationGrades.entries
@@ -436,6 +466,7 @@ class _AppShellState extends ConsumerState<AppShell>
                     DropdownButtonFormField<String>(
                       key: const Key('onboarding-gender'),
                       isExpanded: true,
+                      menuMaxHeight: 300,
                       initialValue: gender,
                       decoration: InputDecoration(
                         labelText: english ? 'Gender' : 'جنسیت',
@@ -542,6 +573,9 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        View.of(context).viewInsets.bottom > 0;
     final page = feature != null
         ? FeaturePage(feature: feature!)
         : switch (selected) {
@@ -559,6 +593,8 @@ class _AppShellState extends ConsumerState<AppShell>
         if (!didPop) _navigate(tab: feature == null ? AppTab.tasks : selected);
       },
       child: Scaffold(
+        extendBody: true,
+        backgroundColor: Colors.transparent,
         body: Stack(
           key: const ValueKey('app-body'),
           children: [
@@ -570,6 +606,7 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ),
             SafeArea(
+              bottom: false,
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),
@@ -600,6 +637,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                               ? featureTitlesEn[feature]
                                               : featureTitles[feature]) ??
                                           'بیشتر',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 19,
                                   fontWeight: FontWeight.w800,
@@ -618,8 +657,16 @@ class _AppShellState extends ConsumerState<AppShell>
                               ),
                             ),
                             IconButton(
-                              onPressed: () => _settings(context),
-                              icon: const Icon(Icons.tune_rounded, size: 21),
+                              key: const Key('open-settings'),
+                              tooltip: ref.watch(languageProvider)
+                                  ? 'Settings'
+                                  : 'تنظیمات',
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const SettingsPage(),
+                                ),
+                              ),
+                              icon: const Icon(Icons.settings_rounded, size: 22),
                             ),
                           ],
                         ),
@@ -650,6 +697,15 @@ class _AppShellState extends ConsumerState<AppShell>
                           duration: MediaQuery.disableAnimationsOf(context)
                               ? Duration.zero
                               : const Duration(milliseconds: 240),
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                                fit: StackFit.expand,
+                                alignment: Alignment.topCenter,
+                                children: [
+                                  ...previousChildren,
+                                  ?currentChild,
+                                ],
+                              ),
                           transitionBuilder: (child, animation) =>
                               FadeTransition(
                                 opacity: animation,
@@ -674,99 +730,24 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: AppNavigation(
-                selected: selected,
-                onSelect: (value) => _navigate(tab: value),
+        bottomNavigationBar: keyboardOpen
+            ? null
+            : SafeArea(
+                top: false,
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: AppNavigation(
+                      selected: selected,
+                      onSelect: (value) => _navigate(tab: value),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
-
-  Future<void> _settings(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => Consumer(
-      builder: (context, ref, _) {
-        final english = ref.watch(languageProvider);
-        final primary = Theme.of(context).colorScheme.primary;
-        final scene = ref.watch(appSceneProvider);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                english ? 'Settings' : 'تنظیمات',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              ListTile(
-                key: const Key('open-appearance'),
-                leading: Icon(Icons.palette_outlined, color: primary),
-                title: Text(
-                  english ? 'Themes and backgrounds' : 'تم و پس‌زمینه',
-                ),
-                subtitle: Text(english ? scene.titleEn : scene.title),
-                trailing: Icon(
-                  english
-                      ? Icons.chevron_right_rounded
-                      : Icons.chevron_left_rounded,
-                ),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(this.context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AppearancePage(),
-                    ),
-                  );
-                },
-              ),
-              SwitchListTile.adaptive(
-                value: ref.watch(darkModeProvider),
-                onChanged: (value) async {
-                  await ref
-                      .read(databaseProvider)
-                      .savePreference('darkMode', '$value');
-                  ref.read(darkModeProvider.notifier).state = value;
-                },
-                title: Text(english ? 'Dark mode' : 'حالت تیره'),
-                secondary: Icon(Icons.dark_mode_outlined, color: primary),
-              ),
-              SwitchListTile.adaptive(
-                value: english,
-                onChanged: (value) async {
-                  await ref
-                      .read(databaseProvider)
-                      .savePreference('languageEn', '$value');
-                  ref.read(languageProvider.notifier).state = value;
-                },
-                title: Text(english ? 'English interface' : 'رابط انگلیسی'),
-                secondary: Icon(Icons.translate_rounded, color: primary),
-              ),
-              ListTile(
-                leading: Icon(Icons.storage_rounded, color: primary),
-                title: Text(english ? 'Offline storage' : 'ذخیره‌سازی آفلاین'),
-                subtitle: Text(
-                  english ? 'Local SQLite database' : 'پایگاه داده SQLite محلی',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
 }
 
 /// Compatibility wrapper shared by the signed-out landing and the app shell.

@@ -28,6 +28,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                 .toList();
             final pinned = visible.where((n) => n.pinned).toList();
             final other = visible.where((n) => !n.pinned).toList();
+            final muted = AppColors.mutedOf(context);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -36,7 +37,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                     'فکرها و ایده‌هایت را اینجا نگه دار.',
                     'A place for your thoughts and ideas.',
                   ),
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  style: TextStyle(color: muted, fontSize: 12),
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -65,7 +66,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                 Text(
                   '${ref.watch(languageProvider) ? notes.length : faDigits(notes.length)} / ${_tr('۱۵ یادداشت آفلاین', '15 offline notes')}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                  style: TextStyle(color: muted, fontSize: 11),
                 ),
                 const SizedBox(height: 12),
                 if (visible.isEmpty)
@@ -99,8 +100,8 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                             'Notes are stored on this device.',
                           ),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.muted,
+                          style: TextStyle(
+                            color: muted,
                             fontSize: 11,
                           ),
                         ),
@@ -394,7 +395,7 @@ class NoteTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: note.pinned
-                ? AppColors.amber.withValues(alpha: .4)
+                ? AppColors.amberOf(context).withValues(alpha: .45)
                 : Theme.of(context).dividerColor,
           ),
         ),
@@ -417,10 +418,10 @@ class NoteTile extends StatelessWidget {
                   ),
                 ),
                 if (note.pinned)
-                  const Icon(
+                  Icon(
                     Icons.push_pin_rounded,
                     size: 14,
-                    color: AppColors.amber,
+                    color: AppColors.amberOf(context),
                   ),
                 PopupMenuButton<String>(
                   tooltip: english ? 'Note actions' : 'گزینه‌های یادداشت',
@@ -471,7 +472,10 @@ class NoteTile extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               formatJalali(note.updatedAt),
-              style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: 10,
+                color: AppColors.mutedOf(context),
+              ),
             ),
           ],
         ),

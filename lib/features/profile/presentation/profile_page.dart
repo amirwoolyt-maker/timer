@@ -61,10 +61,8 @@ class ProfilePage extends ConsumerWidget {
               ),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(
-                      title: Text(english ? 'Account' : 'حساب کاربری'),
-                    ),
+                  builder: (_) => SceneScaffold(
+                    title: english ? 'Account' : 'حساب کاربری',
                     body: const AccountPage(),
                   ),
                 ),
@@ -118,7 +116,7 @@ class ProfilePage extends ConsumerWidget {
                                   }[gender] ??
                                   '',
                     ].join(' · '),
-                    style: const TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: AppColors.mutedOf(context)),
                   ),
                   const SizedBox(height: 14),
                   OutlinedButton.icon(
@@ -143,7 +141,7 @@ class ProfilePage extends ConsumerWidget {
             english
                 ? 'Saved books are available to your study timer.'
                 : 'کتاب‌ها ذخیره می‌شوند و در تایمر درس قابل انتخاب‌اند.',
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            style: TextStyle(color: AppColors.mutedOf(context), fontSize: 12),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
@@ -298,7 +296,12 @@ class ProfilePage extends ConsumerWidget {
             maxChildSize: 0.94,
             builder: (_, scrollController) => ListView(
               controller: scrollController,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                28 + MediaQuery.paddingOf(sheetContext).bottom,
+              ),
               children: [
                 Text(
                   english
@@ -311,6 +314,7 @@ class ProfilePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
+                  menuMaxHeight: 300,
                   initialValue: selectedGrade,
                   decoration: InputDecoration(
                     labelText: english ? 'Grade' : 'پایهٔ تحصیلی',
@@ -341,10 +345,11 @@ class ProfilePage extends ConsumerWidget {
                       StudyTrack.fanni,
                     ]
                         .map(
-                          (track) => ChoiceChip(
-                            label: Text(trackLabel(track, english: english)),
+                          (track) => AnimatedCapsule(
+                            label: trackLabel(track, english: english),
                             selected: selectedTrack == track,
-                            onSelected: (_) =>
+                            compact: true,
+                            onTap: () =>
                                 setSheet(() => selectedTrack = track),
                           ),
                         )
@@ -383,10 +388,10 @@ class ProfilePage extends ConsumerWidget {
                 const SizedBox(height: 12),
                 Text(
                   english ? 'General subjects' : 'دروس عمومی',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 14,
-                    color: AppColors.blue,
+                    color: AppColors.blueOf(sheetContext),
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -395,9 +400,9 @@ class ProfilePage extends ConsumerWidget {
                     margin: const EdgeInsets.only(bottom: 6),
                     child: ListTile(
                       dense: true,
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.menu_book_outlined,
-                        color: AppColors.blue,
+                        color: AppColors.blueOf(sheetContext),
                       ),
                       title: Text(english ? item.titleEn : item.title),
                       subtitle: Text(
@@ -486,6 +491,7 @@ class ProfilePage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    menuMaxHeight: 300,
                     initialValue: grade,
                     items: educationGrades.entries
                         .map(

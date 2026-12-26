@@ -426,7 +426,12 @@ class StudyTimerPage extends ConsumerWidget {
   final bool focusOnly;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final primary = scheme.primary;
+    final secondary = Color.lerp(primary, scheme.tertiary, .42) ?? primary;
+    final muted = AppColors.mutedOf(context);
     final state = ref.watch(studyTimerProvider);
     final controller = ref.read(studyTimerProvider.notifier);
     final english = ref.watch(languageProvider);
@@ -435,6 +440,17 @@ class StudyTimerPage extends ConsumerWidget {
     final seconds = state.secondsAt(DateTime.now());
     final locked = state.running || state.clock.elapsedSeconds > 0;
     final sessions = ref.watch(_todayStudySessionsProvider);
+    final progress = state.countingUp
+        ? ((seconds % 3600) / 3600.0)
+        : (1 - seconds / state.duration).clamp(0.0, 1.0);
+    final timeText = english
+        ? formatDuration(seconds).replaceAllMapped(
+            RegExp('[۰-۹]'),
+            (m) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(m[0]!).toString(),
+          )
+        : formatDuration(seconds);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return PageFrame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -444,89 +460,120 @@ class StudyTimerPage extends ConsumerWidget {
               'هر دقیقه، یک قدم به هدفت نزدیک‌تر.',
               'One focused minute at a time.',
             ),
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            style: TextStyle(color: muted, fontSize: 12),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           if (!focusOnly)
-            SegmentedButton<String>(
+            AnimatedCapsuleSegmented<String>(
+              selected: state.mode,
+              enabled: !(locked || !state.ready),
+              onChanged: (mode) => controller.configure(mode: mode),
               segments: [
-                ButtonSegment(
+                CapsuleSegment<String>(
                   value: 'pomodoro',
-                  label: Text(tr('پومودورو', 'Pomodoro')),
+                  label: tr('پومودورو', 'Pomodoro'),
+                  icon: Icons.timelapse_rounded,
                 ),
-                ButtonSegment(
+                CapsuleSegment<String>(
                   value: 'study',
-                  label: Text(tr('تایمر درس', 'Study')),
+                  label: tr('تایمر درس', 'Study'),
+                  icon: Icons.menu_book_rounded,
                 ),
-                ButtonSegment(
+                CapsuleSegment<String>(
                   value: 'stopwatch',
-                  label: Text(tr('کرنومتر', 'Stopwatch')),
+                  label: tr('کرنومتر', 'Stopwatch'),
+                  icon: Icons.timer_rounded,
                 ),
               ],
-              selected: {state.mode},
-              onSelectionChanged: locked || !state.ready
-                  ? null
-                  : (values) => controller.configure(mode: values.first),
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
             ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(22),
+          AnimatedContainer(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: primary.withValues(alpha: .28),
+                color: primary.withValues(alpha: state.running ? .55 : .26),
+                width: state.running ? 1.4 : 1.0,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: primary.withValues(
+                    alpha: state.running
+                        ? (dark ? .24 : .16)
+                        : (dark ? .08 : .05),
+                  ),
+                  blurRadius: state.running ? 26 : 14,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
             child: Column(
               children: [
-                Icon(
-                  state.breakPhase ? Icons.coffee_outlined : Icons.spa_outlined,
-                  color: primary,
-                  size: 30,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  state.breakPhase
+                MiniCapsuleBadge(
+                  label: state.breakPhase
                       ? tr('زمان استراحت', 'Break time')
                       : state.running
                       ? tr('در حال تمرکز', 'Focus in progress')
                       : tr('برای تمرکز آماده‌ای؟', 'Ready to focus?'),
-                  style: const TextStyle(color: AppColors.muted),
+                  icon: state.breakPhase
+                      ? Icons.coffee_outlined
+                      : Icons.spa_outlined,
+                  color: primary,
                 ),
                 const SizedBox(height: 18),
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      english
-                          ? formatDuration(seconds).replaceAllMapped(
-                              RegExp('[۰-۹]'),
-                              (m) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(m[0]!).toString(),
-                            )
-                          : formatDuration(seconds),
-                      key: const Key('timer-display'),
-                      style: const TextStyle(
-                        fontSize: 56,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 3,
+                SizedBox(
+                  width: 214,
+                  height: 214,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (state.running)
+                        _FocusPulseAura(
+                          color: primary,
+                          reduceMotion: reduceMotion,
+                        ),
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _TimerRingPainter(
+                            progress: progress,
+                            primary: primary,
+                            secondary: secondary,
+                            trackColor: primary.withValues(alpha: .13),
+                          ),
+                        ),
                       ),
-                    ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: AnimatedSwitcher(
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 220),
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(opacity: anim, child: child),
+                              child: Text(
+                                timeText,
+                                key: const Key('timer-display'),
+                                style: const TextStyle(
+                                  fontSize: 48,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                if (!state.countingUp)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
-                      value: 1 - seconds / state.duration,
-                      backgroundColor: primary.withValues(alpha: .12),
-                      color: primary,
-                      minHeight: 5,
-                    ),
-                  ),
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
@@ -539,57 +586,87 @@ class StudyTimerPage extends ConsumerWidget {
                       state.subject.isEmpty
                           ? tr('انتخاب درس یا موضوع', 'Choose a subject')
                           : state.subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        key: const Key('timer-toggle'),
-                        onPressed: !state.ready
-                            ? null
-                            : () => state.running
-                                  ? controller.pause()
-                                  : controller.start(focusMode: focusOnly),
-                        icon: Icon(
-                          state.running
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                        ),
-                        label: Text(
-                          state.running
-                              ? tr('مکث', 'Pause')
-                              : state.clock.elapsedSeconds > 0
-                              ? tr('ادامه', 'Resume')
-                              : tr('شروع', 'Start'),
-                        ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(44),
-                        ),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final narrow =
+                        constraints.maxWidth < 310 ||
+                        MediaQuery.textScalerOf(context).scale(13.5) > 17;
+                    final startBtn = FilledButton.icon(
+                      key: const Key('timer-toggle'),
+                      onPressed: !state.ready
+                          ? null
+                          : () => state.running
+                                ? controller.pause()
+                                : controller.start(focusMode: focusOnly),
+                      icon: Icon(
+                        state.running
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        key: const Key('timer-finish'),
-                        onPressed:
-                            !state.ready ||
-                                (!state.running &&
-                                    state.clock.elapsedSeconds == 0)
-                            ? null
-                            : controller.finish,
-                        icon: const Icon(Icons.stop_rounded, size: 19),
-                        label: Text(tr('پایان و ثبت', 'Finish and save')),
+                      label: Text(
+                        state.running
+                            ? tr('مکث', 'Pause')
+                            : state.clock.elapsedSeconds > 0
+                            ? tr('ادامه', 'Resume')
+                            : tr('شروع', 'Start'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    IconButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                      ),
+                    );
+                    final finishBtn = OutlinedButton.icon(
+                      key: const Key('timer-finish'),
+                      onPressed:
+                          !state.ready ||
+                              (!state.running &&
+                                  state.clock.elapsedSeconds == 0)
+                          ? null
+                          : controller.finish,
+                      icon: const Icon(Icons.stop_rounded, size: 19),
+                      label: Text(
+                        tr('پایان و ثبت', 'Finish and save'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                    final resetBtn = IconButton(
                       tooltip: tr('شروع دوباره', 'Reset'),
                       onPressed: state.running ? null : controller.reset,
                       icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ],
+                    );
+                    if (narrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          startBtn,
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(child: finishBtn),
+                              const SizedBox(width: 4),
+                              resetBtn,
+                            ],
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: startBtn),
+                        const SizedBox(width: 8),
+                        Expanded(child: finishBtn),
+                        resetBtn,
+                      ],
+                    );
+                  },
                 ),
                 if (state.alerting) ...[
                   const SizedBox(height: 12),
@@ -610,7 +687,7 @@ class StudyTimerPage extends ConsumerWidget {
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(
                       state.error!,
-                      style: const TextStyle(color: AppColors.red),
+                      style: TextStyle(color: AppColors.redOf(context)),
                     ),
                   ),
               ],
@@ -626,30 +703,33 @@ class StudyTimerPage extends ConsumerWidget {
                     icon: const Icon(Icons.tune_rounded, size: 17),
                     label: Text(
                       '${digits(state.workMinutes)} ${tr('کار', 'work')} / ${digits(state.breakMinutes)} ${tr('استراحت', 'break')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  '${digits(state.cycles)} ${tr('چرخه', 'cycles')}',
-                  style: TextStyle(
-                    color: primary,
-                    fontSize: 12,
-                  ),
+                MiniCapsuleBadge(
+                  label: '${digits(state.cycles)} ${tr('چرخه', 'cycles')}',
+                  color: primary,
+                  icon: Icons.repeat_rounded,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
-              spacing: 6,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 for (final minutes in [15, 25, 45, 60])
-                  ChoiceChip(
-                    label: Text('${digits(minutes)} ${tr('دقیقه', 'min')}'),
+                  AnimatedCapsule(
+                    label: '${digits(minutes)} ${tr('دقیقه', 'min')}',
                     selected: state.workMinutes == minutes,
-                    onSelected: locked
+                    enabled: !locked,
+                    compact: true,
+                    onTap: locked
                         ? null
-                        : (_) => controller.configure(workMinutes: minutes),
+                        : () => controller.configure(workMinutes: minutes),
                   ),
               ],
             ),
@@ -668,17 +748,15 @@ class StudyTimerPage extends ConsumerWidget {
                   ),
                   color: primary,
                 ),
-                ...items
-                    .take(8)
-                    .map(
-                      (session) => InfoTile(
-                        icon: Icons.history_rounded,
-                        title: session.subject,
-                        subtitle:
-                            '${digits(session.durationMinutes)} ${tr('دقیقه', 'min')} · ${formatClock(session.startedAt)}',
-                        color: AppColors.blue,
-                      ),
-                    ),
+                ...items.map(
+                  (session) => InfoTile(
+                    icon: Icons.history_rounded,
+                    title: session.subject,
+                    subtitle:
+                        '${digits(session.durationMinutes)} ${tr('دقیقه', 'min')} · ${formatClock(session.startedAt)}',
+                    color: AppColors.blueOf(context),
+                  ),
+                ),
               ],
             ),
             error: (_, _) => Text(
@@ -704,7 +782,7 @@ class StudyTimerPage extends ConsumerWidget {
                   'برای خروج از جلسهٔ فعال، تأیید لازم است. برای سکوت اعلان‌های سیستم از حالت مزاحم نشوید دستگاه استفاده کن.',
                   'Leaving an active focus session requires confirmation. Use your device’s Do Not Disturb setting for system notifications.',
                 ),
-                style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                style: TextStyle(color: muted, fontSize: 11),
               ),
             ),
         ],
@@ -790,34 +868,36 @@ class StudyTimerPage extends ConsumerWidget {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => AlertDialog(
           title: Text(english ? 'Custom duration' : 'زمان دلخواه'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                english
-                    ? 'Study: ${work.round()} min'
-                    : 'مطالعه: ${faDigits(work.round())} دقیقه',
-              ),
-              Slider(
-                value: work,
-                min: 1,
-                max: 180,
-                divisions: 179,
-                onChanged: (v) => setDialog(() => work = v),
-              ),
-              Text(
-                english
-                    ? 'Break: ${rest.round()} min'
-                    : 'استراحت: ${faDigits(rest.round())} دقیقه',
-              ),
-              Slider(
-                value: rest,
-                min: 1,
-                max: 60,
-                divisions: 59,
-                onChanged: (v) => setDialog(() => rest = v),
-              ),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  english
+                      ? 'Study: ${work.round()} min'
+                      : 'مطالعه: ${faDigits(work.round())} دقیقه',
+                ),
+                Slider(
+                  value: work,
+                  min: 1,
+                  max: 180,
+                  divisions: 179,
+                  onChanged: (v) => setDialog(() => work = v),
+                ),
+                Text(
+                  english
+                      ? 'Break: ${rest.round()} min'
+                      : 'استراحت: ${faDigits(rest.round())} دقیقه',
+                ),
+                Slider(
+                  value: rest,
+                  min: 1,
+                  max: 60,
+                  divisions: 59,
+                  onChanged: (v) => setDialog(() => rest = v),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -887,4 +967,146 @@ class FocusModePage extends ConsumerWidget {
     },
     child: const StudyTimerPage(focusOnly: true),
   );
+}
+
+class _FocusPulseAura extends StatefulWidget {
+  const _FocusPulseAura({required this.color, required this.reduceMotion});
+  final Color color;
+  final bool reduceMotion;
+
+  @override
+  State<_FocusPulseAura> createState() => _FocusPulseAuraState();
+}
+
+class _FocusPulseAuraState extends State<_FocusPulseAura>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.reduceMotion) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FocusPulseAura oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reduceMotion) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.reduceMotion) {
+      return Container(
+        width: 196,
+        height: 196,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: widget.color.withValues(alpha: .08),
+        ),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_controller.value);
+        return Transform.scale(
+          scale: 0.94 + t * 0.08,
+          child: Container(
+            width: 204,
+            height: 204,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: widget.color.withValues(alpha: .05 + t * .07),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TimerRingPainter extends CustomPainter {
+  const _TimerRingPainter({
+    required this.progress,
+    required this.primary,
+    required this.secondary,
+    required this.trackColor,
+  });
+
+  final double progress;
+  final Color primary;
+  final Color secondary;
+  final Color trackColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.shortestSide / 2) - 10;
+    const strokeWidth = 10.0;
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth,
+    );
+
+    if (progress <= 0) return;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final sweep = 2 * 3.141592653589793 * progress.clamp(0.0, 1.0);
+    final startAngle = -3.141592653589793 / 2;
+
+    canvas.drawArc(
+      rect,
+      startAngle,
+      sweep,
+      false,
+      Paint()
+        ..color = primary.withValues(alpha: .28)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth + 5
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+
+    canvas.drawArc(
+      rect,
+      startAngle,
+      sweep,
+      false,
+      Paint()
+        ..shader = SweepGradient(
+          startAngle: 0,
+          endAngle: 2 * 3.141592653589793,
+          colors: [primary, secondary, primary],
+          transform: const GradientRotation(-3.141592653589793 / 2),
+        ).createShader(rect)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TimerRingPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.primary != primary ||
+      oldDelegate.secondary != secondary ||
+      oldDelegate.trackColor != trackColor;
 }

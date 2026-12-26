@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:drift/drift.dart' hide Column;
+import 'dart:ui' show ImageFilter;
+import 'package:drift/drift.dart' hide Column, View;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,12 +11,15 @@ import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 import '../core/localization/app_strings.dart';
+import '../core/theme/app_scenes.dart';
 import '../core/theme/app_theme.dart';
 import '../core/state/app_state.dart';
 import '../core/utils/alarm_challenge.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/study_clock.dart';
+import '../core/widgets/animated_capsule.dart';
 import '../core/widgets/rahyar_logo.dart';
+import '../core/widgets/scene_scaffold.dart';
 import '../core/platform/platform_services.dart';
 import '../core/platform/task_reminders.dart';
 import '../data/online/online_backend.dart';
@@ -153,6 +157,7 @@ class AppNavigation extends ConsumerWidget {
   });
   final AppTab selected;
   final ValueChanged<AppTab> onSelect;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final english = ref.watch(languageProvider);
@@ -163,80 +168,165 @@ class AppNavigation extends ConsumerWidget {
     final compact =
         MediaQuery.sizeOf(context).width < 340 ||
         MediaQuery.textScalerOf(context).scale(10.5) > 12;
-    const icons = [
+    const outlinedIcons = [
       Icons.checklist_rounded,
       Icons.timer_outlined,
       Icons.sticky_note_2_outlined,
       Icons.groups_2_outlined,
       Icons.grid_view_rounded,
     ];
-    final primary = Theme.of(context).colorScheme.primary;
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    const activeIcons = [
+      Icons.task_alt_rounded,
+      Icons.timer_rounded,
+      Icons.sticky_note_2_rounded,
+      Icons.groups_2_rounded,
+      Icons.grid_view_rounded,
+    ];
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final primary = scheme.primary;
+    final secondary = Color.lerp(primary, scheme.tertiary, .42) ?? primary;
+    final muted = scheme.onSurfaceVariant;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 230);
+    final count = AppTab.values.length;
+    final alignmentX = -1.0 + (2.0 * selected.index) / (count - 1);
+
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Theme.of(context).dividerColor),
+      decoration: ShapeDecoration(
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: primary.withValues(alpha: dark ? .28 : .22),
+          ),
+        ),
+        shadows: [
+          BoxShadow(
+            color: (dark ? Colors.black : primary).withValues(
+              alpha: dark ? .42 : .16,
+            ),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-      child: Row(
-        children: List.generate(AppTab.values.length, (index) {
-          final active = selected.index == index;
-          return Expanded(
-            child: Semantics(
-              button: true,
-              selected: active,
-              label: labels[index],
-              child: Tooltip(
-                message: labels[index],
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => onSelect(AppTab.values[index]),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    constraints: const BoxConstraints(minHeight: 50),
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    decoration: BoxDecoration(
-                      color: active
-                          ? primary.withValues(alpha: .13)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedScale(
-                          scale: active ? 1.1 : 1,
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          child: Icon(
-                            icons[index],
-                            size: 21,
-                            color: active ? primary : muted,
-                          ),
-                        ),
-                        if (!compact) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            labels[index],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: active ? primary : muted,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            padding: const EdgeInsets.all(5),
+            decoration: ShapeDecoration(
+              color: scheme.surface.withValues(alpha: dark ? .82 : .88),
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: primary.withValues(alpha: dark ? .24 : .18),
                 ),
               ),
             ),
-          );
-        }),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AnimatedAlign(
+                    alignment: AlignmentDirectional(alignmentX, 0),
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / count,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          shape: const StadiumBorder(),
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.topStart,
+                            end: AlignmentDirectional.bottomEnd,
+                            colors: [
+                              primary.withValues(alpha: dark ? .26 : .18),
+                              secondary.withValues(alpha: dark ? .20 : .14),
+                            ],
+                          ),
+                          shadows: [
+                            BoxShadow(
+                              color: primary.withValues(
+                                alpha: dark ? .25 : .14,
+                              ),
+                              blurRadius: 10,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: List.generate(count, (index) {
+                    final active = selected.index == index;
+                    return Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: active,
+                        label: labels[index],
+                        child: Tooltip(
+                          message: labels[index],
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              onSelect(AppTab.values[index]);
+                            },
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 2,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedScale(
+                                    scale: active && !reduceMotion ? 1.15 : 1.0,
+                                    duration: duration,
+                                    curve: Curves.easeOutBack,
+                                    child: Icon(
+                                      active
+                                          ? activeIcons[index]
+                                          : outlinedIcons[index],
+                                      size: 21,
+                                      color: active ? primary : muted,
+                                    ),
+                                  ),
+                                  if (!compact) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      labels[index],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: active
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: active ? primary : muted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -246,9 +336,16 @@ class PageFrame extends StatelessWidget {
   const PageFrame({required this.child, super.key});
   final Widget child;
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-    child: child,
+  Widget build(BuildContext context) => SizedBox.expand(
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8,
+        16,
+        28 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: child,
+    ),
   );
 }
 
@@ -288,31 +385,52 @@ class StatCard extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.color,
+    this.countValue,
+    this.countFormatter,
     super.key,
   });
   final String label, value;
   final IconData icon;
   final Color color;
+  final int? countValue;
+  final String Function(int value)? countFormatter;
   @override
   Widget build(BuildContext context) => Expanded(
     child: Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Theme.of(context).dividerColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 9),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 18),
           ),
+          const SizedBox(height: 8),
+          if (countValue != null && countFormatter != null)
+            AnimatedCountText(
+              value: countValue!,
+              formatter: countFormatter!,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            )
+          else
+            Text(
+              value,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            ),
           Text(
             label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 10.5,
               color: Theme.of(context).colorScheme.onSurfaceVariant,

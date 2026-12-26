@@ -126,20 +126,22 @@ class MoreGrid extends ConsumerWidget {
                 crossAxisSpacing: 9,
                 mainAxisSpacing: 9,
                 mainAxisExtent:
-                    148 +
-                    (MediaQuery.textScalerOf(context).scale(12) - 12) * 2.5,
+                    152 +
+                    (MediaQuery.textScalerOf(context).scale(12) - 12)
+                            .clamp(0.0, 20.0) *
+                        3.6,
               ),
               itemBuilder: (context, pos) {
                 final index = group.indices[pos];
                 final item = items[index];
                 return InkWell(
                   onTap: () => onSelect(item.$1),
-                  borderRadius: BorderRadius.circular(17),
+                  borderRadius: BorderRadius.circular(18),
                   child: Container(
                     padding: const EdgeInsets.all(13),
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surface,
-                      borderRadius: BorderRadius.circular(17),
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: Theme.of(context).dividerColor,
                       ),
@@ -148,11 +150,14 @@ class MoreGrid extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: 38,
+                          height: 38,
                           decoration: BoxDecoration(
-                            color: group.color.withValues(alpha: .13),
-                            borderRadius: BorderRadius.circular(11),
+                            color: group.color.withValues(alpha: .14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: group.color.withValues(alpha: .22),
+                            ),
                           ),
                           child: Icon(item.$4, color: group.color, size: 20),
                         ),
@@ -313,7 +318,10 @@ class DashboardPage extends ConsumerWidget {
                   english
                       ? 'Calculated from your saved activity.'
                       : 'همه آمار از کارها و جلسه‌های واقعی تو محاسبه می‌شود.',
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: AppColors.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
                 const SizedBox(height: 18),
                 Row(
@@ -321,8 +329,10 @@ class DashboardPage extends ConsumerWidget {
                     StatCard(
                       label: english ? 'Experience' : 'امتیاز تجربه',
                       value: faDigits(xp),
+                      countValue: xp,
+                      countFormatter: (v) => english ? '$v' : faDigits(v),
                       icon: Icons.bolt_rounded,
-                      color: AppColors.amber,
+                      color: AppColors.amberOf(context),
                     ),
                     const SizedBox(width: 8),
                     StatCard(
@@ -330,8 +340,10 @@ class DashboardPage extends ConsumerWidget {
                           ? 'Level $level / 8'
                           : 'سطح ${faDigits(level)} از ۸ · ${names[level - 1]}',
                       value: faDigits(level),
+                      countValue: level,
+                      countFormatter: (v) => english ? '$v' : faDigits(v),
                       icon: Icons.military_tech_rounded,
-                      color: AppColors.purple,
+                      color: AppColors.purpleOf(context),
                     ),
                   ],
                 ),
@@ -341,6 +353,8 @@ class DashboardPage extends ConsumerWidget {
                     StatCard(
                       label: english ? 'Completed tasks' : 'کار تکمیل‌شده',
                       value: faDigits(done),
+                      countValue: done,
+                      countFormatter: (v) => english ? '$v' : faDigits(v),
                       icon: Icons.check_circle_outline,
                       color: Theme.of(context).colorScheme.primary,
                     ),
@@ -348,8 +362,10 @@ class DashboardPage extends ConsumerWidget {
                     StatCard(
                       label: english ? 'Study minutes' : 'دقیقه مطالعه',
                       value: faDigits(minutes),
+                      countValue: minutes,
+                      countFormatter: (v) => english ? '$v' : faDigits(v),
                       icon: Icons.schedule,
-                      color: AppColors.blue,
+                      color: AppColors.blueOf(context),
                     ),
                   ],
                 ),
@@ -362,7 +378,7 @@ class DashboardPage extends ConsumerWidget {
                   subtitle: english
                       ? 'Based on your study sessions and completed tasks.'
                       : 'با ثبت مطالعه یا تکمیل کار، زنجیره‌ات را ادامه بده.',
-                  color: AppColors.amber,
+                  color: AppColors.amberOf(context),
                 ),
                 SectionTitle(
                   english
@@ -560,10 +576,10 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                       )
                       .toList();
                   return list.isEmpty
-                      ? const Text(
+                      ? Text(
                           'برای این روز کاری ثبت نشده.',
                           style: TextStyle(
-                            color: AppColors.muted,
+                            color: AppColors.mutedOf(context),
                             fontSize: 12,
                           ),
                         )
@@ -639,9 +655,9 @@ class ProjectsPage extends ConsumerWidget {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
         ),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           'کارهای بزرگ را به مسیرهای کوچک تبدیل کن.',
-          style: TextStyle(color: AppColors.muted, fontSize: 12),
+          style: TextStyle(color: AppColors.mutedOf(context), fontSize: 12),
         ),
         const SizedBox(height: 12),
         SizedBox(
@@ -692,19 +708,21 @@ class ProjectsPage extends ConsumerWidget {
         controllers: [name, description],
         child: AlertDialog(
           title: const Text('پروژه جدید'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'نام پروژه'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: description,
-                decoration: const InputDecoration(labelText: 'توضیحات'),
-              ),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'نام پروژه'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: description,
+                  decoration: const InputDecoration(labelText: 'توضیحات'),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -749,9 +767,9 @@ class TrashPage extends ConsumerWidget {
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           'آیتم‌های حذف‌شده را بازیابی کن.',
-          style: TextStyle(color: AppColors.muted, fontSize: 12),
+          style: TextStyle(color: AppColors.mutedOf(context), fontSize: 12),
         ),
         const SizedBox(height: 13),
         ref
@@ -847,35 +865,68 @@ class _TrashTile extends StatelessWidget {
   final String title, type;
   final VoidCallback onRestore, onDelete;
   @override
-  Widget build(BuildContext context) => Stack(
-    alignment: AlignmentDirectional.centerEnd,
-    children: [
-      InfoTile(
-        icon: Icons.delete_outline,
-        title: title,
-        subtitle: type,
-        color: AppColors.muted,
+  Widget build(BuildContext context) {
+    final muted = AppColors.mutedOf(context);
+    final red = AppColors.redOf(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(13, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Theme.of(context).dividerColor),
       ),
-      Padding(
-        padding: const EdgeInsetsDirectional.only(end: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextButton(onPressed: onRestore, child: const Text('بازیابی')),
-            IconButton(
-              onPressed: onDelete,
-              tooltip: 'حذف دائمی',
-              icon: const Icon(
-                Icons.delete_forever_outlined,
-                color: AppColors.red,
-                size: 19,
-              ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: muted.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(11),
             ),
-          ],
-        ),
+            child: Icon(Icons.delete_outline, color: muted, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title.isEmpty ? 'بدون عنوان' : title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(type, style: TextStyle(fontSize: 10.5, color: muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(onPressed: onRestore, child: const Text('بازیابی')),
+              IconButton(
+                onPressed: onDelete,
+                tooltip: 'حذف دائمی',
+                icon: Icon(
+                  Icons.delete_forever_outlined,
+                  color: red,
+                  size: 19,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _ProjectTile extends StatelessWidget {
@@ -918,7 +969,10 @@ class _ProjectTile extends StatelessWidget {
                 project.description.isEmpty
                     ? 'بدون توضیح'
                     : project.description,
-                style: const TextStyle(color: AppColors.muted, fontSize: 10),
+                style: TextStyle(
+                  color: AppColors.mutedOf(context),
+                  fontSize: 10,
+                ),
               ),
             ],
           ),
@@ -926,9 +980,9 @@ class _ProjectTile extends StatelessWidget {
         IconButton(
           onPressed: onDelete,
           tooltip: 'انتقال به سطل زباله',
-          icon: const Icon(
+          icon: Icon(
             Icons.delete_outline_rounded,
-            color: AppColors.muted,
+            color: AppColors.mutedOf(context),
             size: 19,
           ),
         ),
@@ -1103,6 +1157,7 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    menuMaxHeight: 300,
                     initialValue: level,
                     items: (easyOnly ? ['آسان'] : ['آسان', 'متوسط', 'سخت'])
                         .map((v) => DropdownMenuItem(value: v, child: Text(v)))
@@ -1117,9 +1172,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                     easyOnly
                         ? 'برای پایه نهم و پایین‌تر، فقط ضرب و تقسیم ساده فعال است.'
                         : 'آسان: ضرب و تقسیم · متوسط: توان و معادله · سخت: مثلثات و ریشه',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: AppColors.muted,
+                      color: AppColors.mutedOf(ctx),
                       height: 1.8,
                     ),
                   ),
@@ -1294,9 +1349,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.wb_sunny_outlined,
-                        color: AppColors.amber,
+                        color: AppColors.amberOf(ctx),
                         size: 40,
                       ),
                       const SizedBox(height: 12),
@@ -1316,17 +1371,17 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                         Text(
                           'صدای زنگ: $playbackError',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.red,
+                          style: TextStyle(
+                            color: AppColors.redOf(ctx),
                             fontSize: 12,
                           ),
                         ),
                       ],
                       if (level == 'آسان')
-                        const Text(
+                        Text(
                           'راهنما: ضرب یعنی جمع چندباره؛ تقسیم، عکس ضرب است.',
                           style: TextStyle(
-                            color: AppColors.muted,
+                            color: AppColors.mutedOf(ctx),
                             fontSize: 11,
                           ),
                         ),
@@ -1347,9 +1402,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                         cooldown > 0
                             ? 'پس از شش خطا، ${faDigits(cooldown)} ثانیه صبر کن؛ زنگ خاموش نشده است.'
                             : '${faDigits(failures)} پاسخ نادرست',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppColors.muted,
+                          color: AppColors.mutedOf(ctx),
                           height: 1.7,
                         ),
                       ),
@@ -1562,8 +1617,8 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                         color:
                             previewStatus!.contains('ناموفق') ||
                                 previewStatus!.contains('نشد')
-                            ? AppColors.red
-                            : AppColors.muted,
+                            ? AppColors.redOf(dialogContext)
+                            : AppColors.mutedOf(dialogContext),
                         fontSize: 12,
                       ),
                     ),
@@ -1651,11 +1706,11 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
               data: (rows) => Column(
                 children: [
                   if (rows.isEmpty)
-                    const InfoTile(
+                    InfoTile(
                       icon: Icons.alarm_add_outlined,
                       title: 'اولین آلارمت را بساز',
                       subtitle: 'دکمهٔ بالا را بزن و زمان و چالش را انتخاب کن.',
-                      color: AppColors.amber,
+                      color: AppColors.amberOf(context),
                     ),
                   ...rows.map(
                     (alarm) => _ToolPanel(
@@ -1664,7 +1719,10 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.alarm, color: AppColors.amber),
+                              Icon(
+                                Icons.alarm,
+                                color: AppColors.amberOf(context),
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
@@ -1697,8 +1755,8 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                           const SizedBox(height: 5),
                           Text(
                             'هر روز · چالش ${_easyOnly() ? 'آسان' : alarm.challengeLevel}',
-                            style: const TextStyle(
-                              color: AppColors.muted,
+                            style: TextStyle(
+                              color: AppColors.mutedOf(context),
                               fontSize: 11,
                             ),
                           ),
@@ -1784,12 +1842,12 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                 ],
               ),
             ),
-        const InfoTile(
+        InfoTile(
           icon: Icons.info_outline,
           title: 'مجوزهای آلارم',
           subtitle:
               'در اندروید، مجوز اعلان، آلارم دقیق و نمایش تمام‌صفحه را فعال کن. محدودیت باتری یا توقف اجباری سیستم ممکن است بر اجرای پس‌زمینه اثر بگذارد.',
-          color: AppColors.blue,
+          color: AppColors.blueOf(context),
         ),
       ],
     ),
@@ -1867,8 +1925,8 @@ class _ToolHeading extends StatelessWidget {
         const SizedBox(height: 7),
         Text(
           description,
-          style: const TextStyle(
-            color: AppColors.muted,
+          style: TextStyle(
+            color: AppColors.mutedOf(context),
             fontSize: 12,
             height: 1.8,
           ),
@@ -2196,8 +2254,8 @@ class TemplatesPage extends ConsumerWidget {
                     ),
                     Text(
                       '${row['description'] ?? ''}',
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: AppColors.mutedOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -2299,13 +2357,17 @@ class LeaguePage extends ConsumerWidget {
                   StatCard(
                     label: 'امتیاز این هفته',
                     value: faDigits(score),
+                    countValue: score,
+                    countFormatter: faDigits,
                     icon: Icons.emoji_events,
-                    color: AppColors.amber,
+                    color: AppColors.amberOf(context),
                   ),
                   const SizedBox(width: 8),
                   StatCard(
                     label: 'دقیقه مطالعه',
                     value: faDigits(minutes),
+                    countValue: minutes,
+                    countFormatter: faDigits,
                     icon: Icons.schedule,
                     color: Theme.of(context).colorScheme.primary,
                   ),
@@ -2357,28 +2419,26 @@ class LeaguePage extends ConsumerWidget {
                   ],
                 ),
               ),
-              const InfoTile(
+              InfoTile(
                 icon: Icons.cloud_off,
                 title: 'رقابت شخصی روی این دستگاه',
                 subtitle:
                     'رتبه‌بندی بین کاربران نیازمند اتصال به سرور و حساب کاربری است. این بخش رتبه یا کاربر خیالی نشان نمی‌دهد.',
-                color: AppColors.blue,
+                color: AppColors.blueOf(context),
               ),
               const SectionTitle('جلسه‌های هفت روز اخیر'),
               if (recent.isEmpty)
                 const Text('تایمر را اجرا و یک جلسه ذخیره کن.')
               else
-                ...recent
-                    .take(20)
-                    .map(
-                      (s) => InfoTile(
-                        icon: Icons.school_outlined,
-                        title: s.subject,
-                        subtitle:
-                            '${faDigits(s.durationMinutes)} دقیقه · ${formatJalali(s.startedAt)}',
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
+                ...recent.map(
+                  (s) => InfoTile(
+                    icon: Icons.school_outlined,
+                    title: s.subject,
+                    subtitle:
+                        '${faDigits(s.durationMinutes)} دقیقه · ${formatJalali(s.startedAt)}',
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
             ],
           );
         },
@@ -2483,17 +2543,17 @@ class StudyRoomsPage extends ConsumerWidget {
                     ),
                     Text(
                       '${row['description']}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: AppColors.mutedOf(context),
                       ),
                     ),
                     const SizedBox(height: 10),
                     FilledButton.icon(
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(title: Text('${row['name']}')),
+                          builder: (_) => SceneScaffold(
+                            title: '${row['name']}',
                             body: const StudyTimerPage(),
                           ),
                         ),
@@ -2557,124 +2617,151 @@ class _LocalChatPageState extends ConsumerState<LocalChatPage> {
       'انسانی',
       ...custom.map((g) => '${g['name']}'),
     }.toList();
+    final groupMessages = rows.where((r) => r['group'] == _group).toList();
+    final muted = AppColors.mutedOf(context);
     return _ToolLoading(
-      child: PageFrame(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ToolHeading(
-              _toolText(ref, 'گفت‌وگو و گروه‌ها', 'Chat and groups'),
-              _toolText(
-                ref,
-                'پیام‌های این بخش روی همین دستگاه ذخیره می‌شوند. ارسال به افراد دیگر نیازمند سرور است.',
-                'Messages are saved on this device. Messaging other people requires a server connection.',
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _group,
-                    items: groups
-                        .map((g) => DropdownMenuItem(value: g, child: Text(g)))
-                        .toList(),
-                    onChanged: (g) {
-                      if (g != null) setState(() => _group = g);
-                    },
-                    decoration: const InputDecoration(labelText: 'گروه'),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'گروه جدید',
-                  onPressed: () async {
-                    final result = await _toolForm(
-                      context,
-                      title: 'گروه جدید',
-                      fields: [('name', 'نام گروه')],
-                    );
-                    if (result == null || groups.contains(result['name'])) {
-                      return;
-                    }
-                    await _saveToolRecords(ref, 'tools.chatGroups', [
-                      ...custom,
-                      {'name': result['name']},
-                    ]);
-                    if (mounted) setState(() => _group = result['name']!);
-                  },
-                  icon: Icon(
-                    Icons.group_add_outlined,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ...rows
-                .where((r) => r['group'] == _group)
-                .map(
-                  (r) => _ToolPanel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${r['body']}',
-                          style: const TextStyle(height: 1.8),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'شما · ${formatClock(DateTime.tryParse('${r['createdAt']}') ?? DateTime.now())}',
-                                style: const TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'حذف پیام',
-                              onPressed: () => _saveToolRecords(
-                                ref,
-                                'tools.chat',
-                                rows.where((x) => x['id'] != r['id']).toList(),
-                              ),
-                              icon: const Icon(Icons.delete_outline, size: 16),
-                            ),
-                          ],
-                        ),
-                      ],
+      child: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ToolHeading(
+                    _toolText(ref, 'گفت‌وگو و گروه‌ها', 'Chat and groups'),
+                    _toolText(
+                      ref,
+                      'پیام‌های این بخش روی همین دستگاه ذخیره می‌شوند. ارسال به افراد دیگر نیازمند سرور است.',
+                      'Messages are saved on this device. Messaging other people requires a server connection.',
                     ),
                   ),
-                ),
-            if (!rows.any((r) => r['group'] == _group))
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'اولین پیام این گروه را بنویس.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              ),
-            TextField(
-              controller: _message,
-              minLines: 1,
-              maxLines: 4,
-              maxLength: 2000,
-              decoration: const InputDecoration(
-                hintText: 'پیام تو...',
-                counterText: '',
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          menuMaxHeight: 300,
+                          initialValue: _group,
+                          items: groups
+                              .map(
+                                (g) =>
+                                    DropdownMenuItem(value: g, child: Text(g)),
+                              )
+                              .toList(),
+                          onChanged: (g) {
+                            if (g != null) setState(() => _group = g);
+                          },
+                          decoration: const InputDecoration(labelText: 'گروه'),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'گروه جدید',
+                        onPressed: () async {
+                          final result = await _toolForm(
+                            context,
+                            title: 'گروه جدید',
+                            fields: [('name', 'نام گروه')],
+                          );
+                          if (result == null ||
+                              groups.contains(result['name'])) {
+                            return;
+                          }
+                          await _saveToolRecords(ref, 'tools.chatGroups', [
+                            ...custom,
+                            {'name': result['name']},
+                          ]);
+                          if (mounted) setState(() => _group = result['name']!);
+                        },
+                        icon: Icon(
+                          Icons.group_add_outlined,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  ...groupMessages.map(
+                    (r) => _ToolPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${r['body']}',
+                            style: const TextStyle(height: 1.8),
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'شما · ${formatClock(DateTime.tryParse('${r['createdAt']}') ?? DateTime.now())}',
+                                  style: TextStyle(color: muted, fontSize: 10),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'حذف پیام',
+                                onPressed: () => _saveToolRecords(
+                                  ref,
+                                  'tools.chat',
+                                  rows.where((x) => x['id'] != r['id']).toList(),
+                                ),
+                                icon: const Icon(Icons.delete_outline, size: 16),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (groupMessages.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        'اولین پیام این گروه را بنویس.',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: FilledButton.icon(
-                onPressed: () => _send(rows),
-                icon: const Icon(Icons.send, size: 17),
-                label: const Text('ذخیره پیام'),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: _message,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 2000,
+                    scrollPadding: const EdgeInsets.only(bottom: 100),
+                    decoration: const InputDecoration(
+                      hintText: 'پیام تو...',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: FilledButton.icon(
+                      onPressed: () => _send(rows),
+                      icon: const Icon(Icons.send, size: 17),
+                      label: const Text('ذخیره پیام'),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2923,20 +3010,67 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
               spacing: 7,
               runSpacing: 7,
               children: [
-                ('curriculum', english ? 'Curriculum' : 'دروس عمومی و تخصصی'),
-                ('all', english ? 'All sites' : 'همه سایت‌ها'),
-                ('official', english ? 'Official' : 'رسمی'),
-                ('video', english ? 'Video' : 'ویدیو'),
-                ('practice', english ? 'Practice' : 'آزمون'),
-                ('answer', english ? 'Answers' : 'پاسخنامه'),
-                ('saved', english ? 'Saved' : 'نشان‌شده'),
+                (
+                  'curriculum',
+                  english ? 'Curriculum' : 'دروس عمومی و تخصصی',
+                  Icons.auto_stories_rounded,
+                  grouped.specialized.length + grouped.general.length,
+                ),
+                (
+                  'all',
+                  english ? 'All sites' : 'همه سایت‌ها',
+                  Icons.public_rounded,
+                  _resourceCatalog.length + custom.length,
+                ),
+                (
+                  'official',
+                  english ? 'Official' : 'رسمی',
+                  Icons.verified_rounded,
+                  [..._resourceCatalog, ...custom]
+                      .where((r) => r['category'] == 'official')
+                      .length,
+                ),
+                (
+                  'video',
+                  english ? 'Video' : 'ویدیو',
+                  Icons.play_circle_outline_rounded,
+                  [..._resourceCatalog, ...custom]
+                      .where((r) => r['category'] == 'video')
+                      .length,
+                ),
+                (
+                  'practice',
+                  english ? 'Practice' : 'آزمون',
+                  Icons.quiz_outlined,
+                  [..._resourceCatalog, ...custom]
+                      .where((r) => r['category'] == 'practice')
+                      .length,
+                ),
+                (
+                  'answer',
+                  english ? 'Answers' : 'پاسخنامه',
+                  Icons.fact_check_outlined,
+                  [..._resourceCatalog, ...custom]
+                      .where((r) => r['category'] == 'answer')
+                      .length,
+                ),
+                (
+                  'saved',
+                  english ? 'Saved' : 'نشان‌شده',
+                  Icons.bookmark_rounded,
+                  bookmarks.length,
+                ),
               ]
                   .map(
-                    (category) => ChoiceChip(
-                      label: Text(category.$2),
+                    (category) => AnimatedCapsule(
+                      label: category.$2,
+                      icon: category.$3,
+                      badgeText: english
+                          ? '${category.$4}'
+                          : faDigits(category.$4),
                       selected: _category == category.$1,
-                      onSelected: (_) =>
-                          setState(() => _category = category.$1),
+                      compact: true,
+                      onTap: () => setState(() => _category = category.$1),
                     ),
                   )
                   .toList(),
@@ -2945,6 +3079,7 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
             if (_category == 'curriculum') ...[
               DropdownButtonFormField<String>(
                 key: const Key('curriculum-grade'),
+                menuMaxHeight: 300,
                 initialValue: _grade,
                 decoration: InputDecoration(
                   labelText: english ? 'Grade' : 'پایهٔ تحصیلی',
@@ -2973,10 +3108,11 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
                     StudyTrack.fanni,
                   ]
                       .map(
-                        (track) => ChoiceChip(
-                          label: Text(trackLabel(track, english: english)),
+                        (track) => AnimatedCapsule(
+                          label: trackLabel(track, english: english),
                           selected: _track == track,
-                          onSelected: (_) => setState(() => _track = track),
+                          compact: true,
+                          onTap: () => setState(() => _track = track),
                         ),
                       )
                       .toList(),
@@ -3033,7 +3169,7 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
                       if (subject.finalExamRelevant)
                         english ? 'Final exam' : 'امتحان نهایی',
                     ].join(' · '),
-                    color: AppColors.blue,
+                    color: AppColors.blueOf(context),
                   ),
                 ),
               const SizedBox(height: 8),
@@ -3123,7 +3259,7 @@ class _ResourcesPageState extends ConsumerState<ResourcesPage> {
                                   ? Icons.bookmark
                                   : Icons.bookmark_outline,
                               size: 20,
-                              color: AppColors.amber,
+                              color: AppColors.amberOf(context),
                             ),
                           ),
                         ],
@@ -3206,70 +3342,75 @@ Future<DateTime?> _toolJalaliDate(
         title: const Text('انتخاب تاریخ شمسی'),
         content: SizedBox(
           width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<int>(
-                initialValue: selected.year,
-                decoration: const InputDecoration(labelText: 'سال'),
-                items: List.generate(16, (i) => Jalali.now().year - 10 + i)
-                    .map(
-                      (year) => DropdownMenuItem(
-                        value: year,
-                        child: Text(faDigits(year)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (year) {
-                  if (year == null) return;
-                  setDialog(() {
-                    final first = Jalali(year, selected.month, 1);
-                    selected = first.copy(
-                      day: selected.day.clamp(1, first.monthLength),
-                    );
-                  });
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                initialValue: selected.month,
-                decoration: const InputDecoration(labelText: 'ماه'),
-                items: List.generate(
-                  12,
-                  (i) => DropdownMenuItem(
-                    value: i + 1,
-                    child: Text(jalaliMonths[i]),
-                  ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  menuMaxHeight: 300,
+                  initialValue: selected.year,
+                  decoration: const InputDecoration(labelText: 'سال'),
+                  items: List.generate(16, (i) => Jalali.now().year - 10 + i)
+                      .map(
+                        (year) => DropdownMenuItem(
+                          value: year,
+                          child: Text(faDigits(year)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (year) {
+                    if (year == null) return;
+                    setDialog(() {
+                      final first = Jalali(year, selected.month, 1);
+                      selected = first.copy(
+                        day: selected.day.clamp(1, first.monthLength),
+                      );
+                    });
+                  },
                 ),
-                onChanged: (month) {
-                  if (month == null) return;
-                  setDialog(() {
-                    final first = Jalali(selected.year, month, 1);
-                    selected = first.copy(
-                      day: selected.day.clamp(1, first.monthLength),
-                    );
-                  });
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                key: ValueKey('${selected.year}-${selected.month}'),
-                initialValue: selected.day,
-                decoration: const InputDecoration(labelText: 'روز'),
-                items: List.generate(
-                  selected.monthLength,
-                  (i) => DropdownMenuItem(
-                    value: i + 1,
-                    child: Text(faDigits(i + 1)),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  menuMaxHeight: 300,
+                  initialValue: selected.month,
+                  decoration: const InputDecoration(labelText: 'ماه'),
+                  items: List.generate(
+                    12,
+                    (i) => DropdownMenuItem(
+                      value: i + 1,
+                      child: Text(jalaliMonths[i]),
+                    ),
                   ),
+                  onChanged: (month) {
+                    if (month == null) return;
+                    setDialog(() {
+                      final first = Jalali(selected.year, month, 1);
+                      selected = first.copy(
+                        day: selected.day.clamp(1, first.monthLength),
+                      );
+                    });
+                  },
                 ),
-                onChanged: (day) {
-                  if (day != null) {
-                    setDialog(() => selected = selected.copy(day: day));
-                  }
-                },
-              ),
-            ],
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  key: ValueKey('${selected.year}-${selected.month}'),
+                  menuMaxHeight: 300,
+                  initialValue: selected.day,
+                  decoration: const InputDecoration(labelText: 'روز'),
+                  items: List.generate(
+                    selected.monthLength,
+                    (i) => DropdownMenuItem(
+                      value: i + 1,
+                      child: Text(faDigits(i + 1)),
+                    ),
+                  ),
+                  onChanged: (day) {
+                    if (day != null) {
+                      setDialog(() => selected = selected.copy(day: day));
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -3390,9 +3531,9 @@ class CycleTrackerPage extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.spa_outlined,
-                      color: AppColors.red,
+                      color: AppColors.redOf(context),
                       size: 30,
                     ),
                     const SizedBox(height: 12),
@@ -3405,8 +3546,8 @@ class CycleTrackerPage extends ConsumerWidget {
                       next.isBefore(DateTime.now())
                           ? 'تاریخ پیش‌بینی گذشته؛ با شروع دورهٔ جدید آن را ثبت کن.'
                           : 'حدود ${faDigits(next.difference(DateTime.now()).inDays + 1)} روز دیگر',
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: AppColors.mutedOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -3414,11 +3555,11 @@ class CycleTrackerPage extends ConsumerWidget {
                 ),
               ),
             if (rows.isEmpty)
-              const InfoTile(
+              InfoTile(
                 icon: Icons.calendar_today_outlined,
                 title: 'هنوز چرخه‌ای ثبت نشده',
                 subtitle: 'تاریخ شروع و طول چرخه را برای دیدن تخمین وارد کن.',
-                color: AppColors.red,
+                color: AppColors.redOf(context),
               ),
             ...rows.map(
               (r) => _ToolPanel(
@@ -3453,9 +3594,9 @@ class CycleTrackerPage extends ConsumerWidget {
                     ),
                     Text(
                       'طول چرخه ${faDigits(r['cycleLength']!)} روز · مدت ${faDigits(r['periodLength']!)} روز',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: AppColors.mutedOf(context),
                       ),
                     ),
                     if ('${r['symptoms'] ?? ''}'.isNotEmpty)
@@ -3650,7 +3791,10 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   _status!,
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                  style: TextStyle(
+                    color: AppColors.mutedOf(context),
+                    fontSize: 12,
+                  ),
                 ),
               ),
             const SizedBox(height: 8),
@@ -3690,8 +3834,8 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
                     ),
                     Text(
                       '${row['description']} · شعاع ${faDigits(row['radius']!)} متر',
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: AppColors.mutedOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -3768,11 +3912,14 @@ class _HabitsPanel extends ConsumerWidget {
             label: const Text('عادت جدید'),
           ),
           if (rows.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'یک عادت کوچک بساز و هر روز انجامش بده.',
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
+                style: TextStyle(
+                  color: AppColors.mutedOf(context),
+                  fontSize: 12,
+                ),
               ),
             ),
           ...rows.map((row) {
@@ -3813,8 +3960,8 @@ class _HabitsPanel extends ConsumerWidget {
                         ),
                         Text(
                           '${faDigits(days.length)} روز انجام‌شده',
-                          style: const TextStyle(
-                            color: AppColors.muted,
+                          style: TextStyle(
+                            color: AppColors.mutedOf(context),
                             fontSize: 11,
                           ),
                         ),
@@ -3857,8 +4004,8 @@ class _ToolTrashPanel extends ConsumerWidget {
                     row['source'] == 'tools.habits'
                         ? 'عادت حذف‌شده'
                         : 'الگوی حذف‌شده',
-                    style: const TextStyle(
-                      color: AppColors.muted,
+                    style: TextStyle(
+                      color: AppColors.mutedOf(context),
                       fontSize: 11,
                     ),
                   ),
@@ -3923,9 +4070,9 @@ class _ToolTrashPanel extends ConsumerWidget {
                             );
                           }
                         },
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.delete_forever,
-                          color: AppColors.red,
+                          color: AppColors.redOf(context),
                           size: 19,
                         ),
                       ),

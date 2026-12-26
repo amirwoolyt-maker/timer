@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_scenes.dart';
 
 abstract final class AppColors {
@@ -15,6 +16,46 @@ abstract final class AppColors {
   static const red = Color(0xFFFB7185);
   static const blue = Color(0xFF60A5FA);
   static const purple = Color(0xFFA78BFA);
+
+  static Color mutedOf(BuildContext context) =>
+      Theme.of(context).colorScheme.onSurfaceVariant;
+
+  static Color amberOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? amber
+      : const Color(0xFFB45309);
+
+  static Color blueOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? blue
+      : const Color(0xFF1D4ED8);
+
+  static Color purpleOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? purple
+      : const Color(0xFF6D28D9);
+
+  static Color redOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? red
+      : const Color(0xFFBE123C);
+}
+
+SystemUiOverlayStyle buildSystemOverlayStyle({
+  required bool dark,
+  AppScene scene = AppScene.cosmic,
+}) {
+  final iconBrightness = dark ? Brightness.light : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: iconBrightness,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarIconBrightness: iconBrightness,
+    systemNavigationBarContrastEnforced: false,
+    systemStatusBarContrastEnforced: false,
+  );
 }
 
 ThemeData buildAppTheme({
@@ -23,126 +64,196 @@ ThemeData buildAppTheme({
 }) {
   final accent = dark ? scene.accent : scene.lightAccent;
   final background = scene.background(dark);
-  final surface = scene.surface(dark);
+  final glassSurface = scene.surface(dark);
+  final solidSurface = scene.solidSurface(dark);
+  final border = scene.borderColor(dark);
   final raised = Color.alphaBlend(
-    (dark ? Colors.white : accent).withValues(alpha: dark ? .035 : .025),
-    surface,
-  );
-  final scheme = ColorScheme.fromSeed(
-    seedColor: accent,
-    brightness: dark ? Brightness.dark : Brightness.light,
-    surface: surface,
-    primary: accent,
-    onPrimary: dark ? const Color(0xFF17131D) : Colors.white,
-  );
+    (dark ? Colors.white : accent).withValues(alpha: dark ? .06 : .04),
+    solidSurface,
+  ).withValues(alpha: dark ? .84 : .90);
+  final onSurface = dark ? AppColors.text : const Color(0xFF151E1B);
+  final onSurfaceVariant = dark
+      ? const Color(0xFFC2C8D6)
+      : const Color(0xFF475551);
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: dark ? Brightness.dark : Brightness.light,
+        surface: glassSurface,
+        primary: accent,
+        onPrimary: dark ? const Color(0xFF121018) : Colors.white,
+      ).copyWith(
+        onSurface: onSurface,
+        onSurfaceVariant: onSurfaceVariant,
+      );
+  final overlay = buildSystemOverlayStyle(dark: dark, scene: scene);
+
   return ThemeData(
     useMaterial3: true,
     fontFamily: 'Vazirmatn',
     brightness: dark ? Brightness.dark : Brightness.light,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
+    appBarTheme: AppBarTheme(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      foregroundColor: onSurface,
+      systemOverlayStyle: overlay,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        color: onSurface,
+      ),
+    ),
     textTheme: ThemeData(brightness: dark ? Brightness.dark : Brightness.light)
         .textTheme
         .apply(
           fontFamily: 'Vazirmatn',
-          bodyColor: dark ? AppColors.text : const Color(0xFF17211D),
-          displayColor: dark ? AppColors.text : const Color(0xFF17211D),
+          bodyColor: onSurface,
+          displayColor: onSurface,
         ),
-    dividerColor: dark ? AppColors.border : const Color(0xFFE5E7EB),
+    dividerColor: border,
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 38),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        minimumSize: const Size(0, 42),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         textStyle: const TextStyle(
           fontFamily: 'Vazirmatn',
           fontSize: 13.5,
           fontWeight: FontWeight.w700,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 38),
+        minimumSize: const Size(0, 42),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         foregroundColor: accent,
         textStyle: const TextStyle(
           fontFamily: 'Vazirmatn',
           fontSize: 13.5,
           fontWeight: FontWeight.w600,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        side: BorderSide(color: accent.withValues(alpha: .45)),
+        shape: const StadiumBorder(),
+        side: BorderSide(color: accent.withValues(alpha: .48)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        minimumSize: const Size(0, 32),
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         textStyle: const TextStyle(
           fontFamily: 'Vazirmatn',
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: const StadiumBorder(),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: glassSurface,
+      selectedColor: accent.withValues(alpha: dark ? .24 : .16),
+      checkmarkColor: accent,
+      labelStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        color: onSurface,
+      ),
+      secondaryLabelStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+        color: accent,
+      ),
+      shape: const StadiumBorder(),
+      side: BorderSide(color: border),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(StadiumBorder()),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: 'Vazirmatn',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: border)),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: accent,
       foregroundColor: scheme.onPrimary,
-      elevation: 3,
+      elevation: 4,
+      shape: const StadiumBorder(),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      backgroundColor: solidSurface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: border),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: solidSurface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: border),
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: surface,
+      backgroundColor: solidSurface,
+      surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
     ),
     cardTheme: CardThemeData(
-      color: surface,
+      color: glassSurface,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: dark ? AppColors.border : const Color(0xFFE6EBE8),
-        ),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: border),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: raised,
-      hintStyle: TextStyle(
-        color: dark ? AppColors.muted : const Color(0xFF7B817E),
-        fontSize: 13,
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      hintStyle: TextStyle(color: onSurfaceVariant, fontSize: 13),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(13),
-        borderSide: BorderSide(
-          color: dark ? AppColors.border : const Color(0xFFE5E7EB),
-        ),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(13),
-        borderSide: BorderSide(color: accent),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: accent, width: 1.5),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: dark ? raised : const Color(0xFF1F2937),
+      backgroundColor: dark ? solidSurface : const Color(0xFF1F2937),
       contentTextStyle: const TextStyle(
         fontFamily: 'Vazirmatn',
         color: Colors.white,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
   );
 }

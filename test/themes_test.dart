@@ -114,10 +114,9 @@ void main() {
     );
     await _pumpRunningApp(tester);
     expect(find.byType(AppShell), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.tap(find.byKey(const Key('open-settings')));
     await _pumpRunningApp(tester);
-    await tester.tap(find.byKey(const Key('open-appearance')));
-    await _pumpRunningApp(tester);
+    expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.byType(AppearancePage), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('scene-kawaii')),
@@ -129,6 +128,8 @@ void main() {
           )
           .first,
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('scene-kawaii')));
+    await _pumpRunningApp(tester);
     await tester.tap(find.byKey(const ValueKey('scene-kawaii')));
     await _pumpRunningApp(tester);
     await tester.tap(
@@ -319,6 +320,14 @@ void main() {
             ),
           ),
         );
+        if (const bool.fromEnvironment('WRITE_QA_IMAGES')) {
+          await tester.runAsync(
+            () => precacheImage(
+              AssetImage(scene.assetPath(dark)),
+              key.currentContext!,
+            ),
+          );
+        }
         await tester.pumpAndSettle();
         expect(
           Theme.of(tester.element(find.byType(Card))).colorScheme.primary,

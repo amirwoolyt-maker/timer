@@ -42,15 +42,35 @@ class TasksPage extends ConsumerStatefulWidget {
   ConsumerState<TasksPage> createState() => _TasksPageState();
 }
 
-class _TasksPageState extends ConsumerState<TasksPage> {
+class _TasksPageState extends ConsumerState<TasksPage>
+    with WidgetsBindingObserver {
   String filter = 'all', query = '';
   String? category;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   String _tr(String fa, String en) => ref.read(languageProvider) ? en : fa;
   String _digits(Object value) =>
       ref.read(languageProvider) ? '$value' : faDigits(value);
   @override
   Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
     children: [
       PageFrame(
         child: ref
@@ -71,14 +91,20 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                 final categories = tasks.map((t) => t.category).toSet().toList()
                   ..sort();
                 final search = normalizeTaskSearch(query);
-                final filtered = tasks.where((task) {
+                bool matchesCategoryAndSearch(Task task) =>
+                    (category == null || task.category == category) &&
+                    (search.isEmpty ||
+                        normalizeTaskSearch(
+                          '${task.title} ${task.description} ${task.category}',
+                        ).contains(search));
+                bool matchesFilter(Task task, String key) {
                   final due = task.dueAt;
                   final isToday =
                       due != null &&
                       due.year == now.year &&
                       due.month == now.month &&
                       due.day == now.day;
-                  final matches = switch (filter) {
+                  return switch (key) {
                     'today' => isToday,
                     'upcoming' =>
                       !task.completed &&
@@ -88,13 +114,22 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                     'done' => task.completed,
                     _ => true,
                   };
-                  return matches &&
-                      (category == null || task.category == category) &&
-                      (search.isEmpty ||
-                          normalizeTaskSearch(
-                            '${task.title} ${task.description} ${task.category}',
-                          ).contains(search));
-                }).toList();
+                }
+
+                final scoped = tasks.where(matchesCategoryAndSearch).toList();
+                final filterCounts = <String, int>{
+                  for (final key in [
+                    'all',
+                    'today',
+                    'upcoming',
+                    'overdue',
+                    'done',
+                  ])
+                    key: scoped.where((t) => matchesFilter(t, key)).length,
+                };
+                final filtered = scoped
+                    .where((task) => matchesFilter(task, filter))
+                    .toList();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -110,6 +145,8 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                         StatCard(
                           label: _tr('در پیش', 'Remaining'),
                           value: _digits(tasks.length - completed),
+                          countValue: tasks.length - completed,
+                          countFormatter: (v) => _digits(v),
                           icon: Icons.bolt_rounded,
                           color: primary,
                         ),
@@ -117,15 +154,19 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                         StatCard(
                           label: _tr('انجام‌شده', 'Completed'),
                           value: _digits(completed),
+                          countValue: completed,
+                          countFormatter: (v) => _digits(v),
                           icon: Icons.check_circle_outline_rounded,
-                          color: AppColors.blue,
+                          color: AppColors.blueOf(context),
                         ),
                         const SizedBox(width: 8),
                         StatCard(
                           label: _tr('پیوستگی', 'Day streak'),
                           value: _digits(streak),
+                          countValue: streak,
+                          countFormatter: (v) => _digits(v),
                           icon: Icons.local_fire_department_outlined,
-                          color: AppColors.amber,
+                          color: AppColors.amberOf(context),
                         ),
                       ],
                     ),
@@ -146,20 +187,42 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          for (final entry in <String, String>{
-                            'all': _tr('همه', 'All'),
-                            'today': _tr('امروز', 'Today'),
-                            'upcoming': _tr('در پیش', 'Upcoming'),
-                            'overdue': _tr('عقب‌افتاده', 'Overdue'),
-                            'done': _tr('انجام‌شده', 'Completed'),
-                          }.entries)
+                          for (final item in <({String id, String label, IconData icon})>[
+                            (
+                              id: 'all',
+                              label: _tr('همه', 'All'),
+                              icon: Icons.apps_rounded,
+                            ),
+                            (
+                              id: 'today',
+                              label: _tr('امروز', 'Today'),
+                              icon: Icons.today_rounded,
+                            ),
+                            (
+                              id: 'upcoming',
+                              label: _tr('در پیش', 'Upcoming'),
+                              icon: Icons.upcoming_rounded,
+                            ),
+                            (
+                              id: 'overdue',
+                              label: _tr('عقب‌افتاده', 'Overdue'),
+                              icon: Icons.warning_amber_rounded,
+                            ),
+                            (
+                              id: 'done',
+                              label: _tr('انجام‌شده', 'Completed'),
+                              icon: Icons.task_alt_rounded,
+                            ),
+                          ])
                             Padding(
-                              padding: const EdgeInsetsDirectional.only(end: 6),
-                              child: ChoiceChip(
-                                label: Text(entry.value),
-                                selected: filter == entry.key,
-                                onSelected: (_) =>
-                                    setState(() => filter = entry.key),
+                              padding: const EdgeInsetsDirectional.only(end: 7),
+                              child: AnimatedCapsule(
+                                label: item.label,
+                                icon: item.icon,
+                                badgeText: _digits(filterCounts[item.id] ?? 0),
+                                selected: filter == item.id,
+                                compact: true,
+                                onTap: () => setState(() => filter = item.id),
                               ),
                             ),
                         ],
@@ -167,9 +230,10 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                     ),
                     if (categories.length > 1)
                       Padding(
-                        padding: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.only(top: 10),
                         child: DropdownButtonFormField<String>(
                           key: ValueKey(category),
+                          menuMaxHeight: 300,
                           initialValue: categories.contains(category)
                               ? category
                               : null,
@@ -227,7 +291,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                           english: ref.watch(languageProvider),
                         ),
                       ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 84),
                   ],
                 );
               },
@@ -243,26 +307,21 @@ class _TasksPageState extends ConsumerState<TasksPage> {
               loading: () => const Center(child: CircularProgressIndicator()),
             ),
       ),
-      Positioned(
-        bottom: 14,
-        left: 0,
-        right: 0,
-        child: Center(
-          child: FilledButton.icon(
-            key: const Key('add-task'),
-            onPressed: _saving ? null : _editTask,
-            icon: const Icon(Icons.add_rounded, size: 19),
-            label: Text(_tr('کار جدید', 'New task')),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(146, 44),
-              elevation: 5,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+      if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+          View.of(context).viewInsets.bottom == 0)
+        Positioned(
+          bottom: MediaQuery.paddingOf(context).bottom + 14,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: GlowingActionCapsule(
+              key: const Key('add-task'),
+              onPressed: _saving ? null : _editTask,
+              icon: Icons.add_rounded,
+              label: _tr('کار جدید', 'New task'),
             ),
           ),
         ),
-      ),
     ],
   );
 
@@ -485,6 +544,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                       ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
+                        menuMaxHeight: 300,
                         initialValue: ['کم', 'متوسط', 'زیاد'].contains(priority)
                             ? priority
                             : 'متوسط',
@@ -576,6 +636,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                         ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
+                        menuMaxHeight: 300,
                         initialValue: repeat,
                         decoration: InputDecoration(
                           labelText: _tr('تکرار', 'Repeat'),
@@ -615,8 +676,8 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                               'پس از انجام، کار بعدی با همین تنظیمات ساخته می‌شود.',
                               'Completing this task creates its next occurrence.',
                             ),
-                            style: const TextStyle(
-                              color: AppColors.muted,
+                            style: TextStyle(
+                              color: AppColors.mutedOf(context),
                               fontSize: 11,
                             ),
                           ),
@@ -724,77 +785,82 @@ Future<DateTime?> pickJalaliTaskDate(
           title: Text(english ? 'Choose Jalali date' : 'انتخاب تاریخ شمسی'),
           content: SizedBox(
             width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${digits(day)} ${jalaliMonths[month - 1]} ${digits(year)}',
-                  style: TextStyle(
-                    color: primary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        key: ValueKey('d:$maxDay:$day'),
-                        initialValue: day,
-                        decoration: InputDecoration(
-                          labelText: english ? 'Day' : 'روز',
-                        ),
-                        items: List.generate(
-                          maxDay,
-                          (i) => DropdownMenuItem(
-                            value: i + 1,
-                            child: Text(digits(i + 1)),
-                          ),
-                        ),
-                        onChanged: (v) => setDialog(() => day = v ?? day),
-                      ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${digits(day)} ${jalaliMonths[month - 1]} ${digits(year)}',
+                    style: TextStyle(
+                      color: primary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: month,
-                        decoration: InputDecoration(
-                          labelText: english ? 'Month' : 'ماه',
-                        ),
-                        items: List.generate(
-                          12,
-                          (i) => DropdownMenuItem(
-                            value: i + 1,
-                            child: Text(jalaliMonths[i]),
-                          ),
-                        ),
-                        onChanged: (v) => setDialog(() => month = v ?? month),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  initialValue: year,
-                  decoration: InputDecoration(
-                    labelText: english ? 'Year' : 'سال',
                   ),
-                  items: List.generate(31, (i) => Jalali.now().year - 10 + i)
-                      .toSet()
-                      .union({year})
-                      .toList()
-                      .map(
-                        (y) => DropdownMenuItem(
-                          value: y,
-                          child: Text(digits(y)),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          key: ValueKey('d:$maxDay:$day'),
+                          menuMaxHeight: 300,
+                          initialValue: day,
+                          decoration: InputDecoration(
+                            labelText: english ? 'Day' : 'روز',
+                          ),
+                          items: List.generate(
+                            maxDay,
+                            (i) => DropdownMenuItem(
+                              value: i + 1,
+                              child: Text(digits(i + 1)),
+                            ),
+                          ),
+                          onChanged: (v) => setDialog(() => day = v ?? day),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setDialog(() => year = v ?? year),
-                ),
-              ],
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<int>(
+                          menuMaxHeight: 300,
+                          initialValue: month,
+                          decoration: InputDecoration(
+                            labelText: english ? 'Month' : 'ماه',
+                          ),
+                          items: List.generate(
+                            12,
+                            (i) => DropdownMenuItem(
+                              value: i + 1,
+                              child: Text(jalaliMonths[i]),
+                            ),
+                          ),
+                          onChanged: (v) => setDialog(() => month = v ?? month),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    menuMaxHeight: 300,
+                    initialValue: year,
+                    decoration: InputDecoration(
+                      labelText: english ? 'Year' : 'سال',
+                    ),
+                    items: List.generate(31, (i) => Jalali.now().year - 10 + i)
+                        .toSet()
+                        .union({year})
+                        .toList()
+                        .map(
+                          (y) => DropdownMenuItem(
+                            value: y,
+                            child: Text(digits(y)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setDialog(() => year = v ?? year),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -833,17 +899,25 @@ class TaskTile extends StatelessWidget {
         task.dueAt != null &&
         task.dueAt!.isBefore(DateTime.now());
     final primary = Theme.of(context).colorScheme.primary;
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final muted = AppColors.mutedOf(context);
     final color = task.priority == 'زیاد'
-        ? AppColors.red
+        ? AppColors.redOf(context)
         : task.priority == 'کم'
-        ? AppColors.blue
-        : AppColors.amber;
+        ? AppColors.blueOf(context)
+        : AppColors.amberOf(context);
+    final priorityLabel = english
+        ? {
+                'کم': 'Low',
+                'متوسط': 'Medium',
+                'زیاد': 'High',
+              }[task.priority] ??
+              task.priority
+        : task.priority;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: task.completed
               ? primary.withValues(alpha: .35)
@@ -852,7 +926,7 @@ class TaskTile extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onEdit,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
@@ -874,7 +948,7 @@ class TaskTile extends StatelessWidget {
                       task.title,
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                        fontSize: 13.5,
                         decoration: task.completed
                             ? TextDecoration.lineThrough
                             : null,
@@ -887,36 +961,30 @@ class TaskTile extends StatelessWidget {
                           task.description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: muted, fontSize: 11),
+                          style: TextStyle(color: muted, fontSize: 11.5),
                         ),
                       ),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 8),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
+                      spacing: 6,
+                      runSpacing: 5,
                       children: [
-                        Text(
-                          task.category,
-                          style: TextStyle(color: primary, fontSize: 10),
+                        MiniCapsuleBadge(
+                          label: task.category,
+                          color: primary,
+                          icon: Icons.folder_outlined,
                         ),
-                        Text(
-                          english
-                              ? {
-                                      'کم': 'Low',
-                                      'متوسط': 'Medium',
-                                      'زیاد': 'High',
-                                    }[task.priority] ??
-                                    task.priority
-                              : task.priority,
-                          style: TextStyle(color: color, fontSize: 10),
+                        MiniCapsuleBadge(
+                          label: priorityLabel,
+                          color: color,
+                          icon: Icons.flag_outlined,
                         ),
                         if (task.dueAt != null)
-                          Text(
-                            '${formatJalali(task.dueAt!, withYear: false)} · ${formatClock(task.dueAt!)}',
-                            style: TextStyle(
-                              color: overdue ? AppColors.red : muted,
-                              fontSize: 10,
-                            ),
+                          MiniCapsuleBadge(
+                            label:
+                                '${formatJalali(task.dueAt!, withYear: false)} · ${formatClock(task.dueAt!)}',
+                            color: overdue ? AppColors.redOf(context) : muted,
+                            icon: Icons.schedule_rounded,
                           ),
                       ],
                     ),
@@ -947,7 +1015,7 @@ class TaskTile extends StatelessWidget {
   }
 }
 
-class _Greeting extends StatelessWidget {
+class _Greeting extends ConsumerWidget {
   const _Greeting({
     required this.total,
     required this.completed,
@@ -957,7 +1025,7 @@ class _Greeting extends StatelessWidget {
   final int total, completed, all;
   final bool english;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final hour = DateTime.now().hour;
     final greeting = english
         ? (hour < 12
@@ -970,18 +1038,32 @@ class _Greeting extends StatelessWidget {
               : hour < 18
               ? 'روزت بخیر'
               : 'عصرت بخیر');
-    final primary = Theme.of(context).colorScheme.primary;
+    final scene = ref.watch(appSceneProvider);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final progress = all == 0 ? 0.0 : completed / all;
+    final percent = (progress * 100).round();
+    final xp = completed * 20;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            Color.lerp(const Color(0xFF173B31), primary, 0.25)!,
-            const Color(0xFF10221E),
-          ],
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: scene.heroGradient(dark),
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: primary.withValues(alpha: .28)),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: (dark ? scene.accent : Colors.white).withValues(alpha: .30),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (dark ? scene.accent : scene.lightAccent).withValues(
+              alpha: .22,
+            ),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -989,33 +1071,99 @@ class _Greeting extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  '$greeting 🌿',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$greeting ✨',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      english
+                          ? '$total tasks ahead. One step at a time.'
+                          : '${faDigits(total)} کار در مسیرت داری؛ قدم‌به‌قدم جلو برو.',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: .88),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const RahyarLogo(size: 32),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .24),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.bolt_rounded,
+                        size: 13,
+                        color: Color(0xFFFDE68A),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          english ? '$xp XP' : '${faDigits(xp)} امتیاز',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const RahyarLogo(size: 28),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  english ? '$percent% done' : '${faDigits(percent)}٪ پیشرفت',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .92),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            english
-                ? '$total tasks ahead. One step at a time.'
-                : '${faDigits(total)} کار در مسیرت داری؛ قدم‌به‌قدم جلو برو.',
-            style: const TextStyle(color: Color(0xFFB7CBC4), fontSize: 12),
-          ),
-          const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: LinearProgressIndicator(
-              value: all == 0 ? 0 : completed / all,
-              minHeight: 5,
-              color: primary,
-              backgroundColor: Colors.white10,
+              value: progress,
+              minHeight: 6,
+              color: Colors.white,
+              backgroundColor: Colors.white.withValues(alpha: .22),
             ),
           ),
         ],

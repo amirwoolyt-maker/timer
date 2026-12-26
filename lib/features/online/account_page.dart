@@ -161,7 +161,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               _error!,
-              style: const TextStyle(color: AppColors.red, height: 1.7),
+              style: TextStyle(color: AppColors.redOf(context), height: 1.7),
             ),
           ),
         ),
@@ -174,7 +174,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final primary = Theme.of(context).colorScheme.primary;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 30),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        28,
+        24,
+        30 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -247,9 +252,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           color: primary.withValues(alpha: .25),
                         ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.star_rounded,
-                        color: AppColors.amber,
+                        color: AppColors.amberOf(context),
                         size: 18,
                       ),
                     ),
@@ -388,6 +393,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   ] else ...[
                     SelectableText(
                       normalizeEmail(_email.text),
+                      scrollPhysics: const NeverScrollableScrollPhysics(),
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.ltr,
                       style: const TextStyle(
@@ -470,6 +476,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           english
                               ? 'Security phrase: ${_challenge!.phrase}\nMake sure this phrase matches your email.'
                               : 'عبارت امنیتی: ${_challenge!.phrase}\nاین عبارت باید در ایمیل هم یکسان باشد.',
+                          scrollPhysics: const NeverScrollableScrollPhysics(),
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 11, height: 1.8),
                         ),
@@ -514,7 +521,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final english = ref.watch(languageProvider);
     final primary = Theme.of(context).colorScheme.primary;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        24,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -528,6 +540,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           const SizedBox(height: 12),
           SelectableText(
             user.email,
+            scrollPhysics: const NeverScrollableScrollPhysics(),
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.center,
           ),
@@ -615,7 +628,12 @@ class OnlineSetupNotice extends ConsumerWidget {
     final english = ref.watch(languageProvider);
     final primary = Theme.of(context).colorScheme.primary;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        24,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         children: [
           Icon(Icons.cloud_outlined, size: 52, color: primary),

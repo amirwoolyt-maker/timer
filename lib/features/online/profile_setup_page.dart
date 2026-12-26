@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/state/app_state.dart';
+import '../../core/widgets/scene_scaffold.dart';
 import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
+import '../appearance/appearance_page.dart';
 import 'profile_avatar.dart';
 export 'profile_avatar.dart';
 
@@ -132,37 +134,70 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
   Widget build(BuildContext context) {
     final english = ref.watch(languageProvider);
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: widget.editing
-          ? AppBar(title: Text(english ? 'Edit profile' : 'ویرایش پروفایل'))
+    return SceneScaffold(
+      title: widget.editing
+          ? (english ? 'Edit profile' : 'ویرایش پروفایل')
           : null,
+      actions: widget.editing
+          ? [
+              IconButton(
+                key: const Key('open-settings'),
+                tooltip: english ? 'Settings' : 'تنظیمات',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                ),
+                icon: const Icon(Icons.settings_rounded, size: 22),
+              ),
+            ]
+          : null,
+      maxWidth: 540,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: !_loaded
-                ? const CircularProgressIndicator()
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
-                    child: Form(
-                      key: _form,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (!widget.editing) ...[
-                            Text(
-                              english
-                                  ? 'EMAIL VERIFIED · YOUR PROFILE'
-                                  : 'ایمیل تأیید شد • حالا نوبت توست',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: scheme.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+        bottom: false,
+        child: !_loaded
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  widget.editing ? 16 : 20,
+                  24,
+                  32 + MediaQuery.paddingOf(context).bottom,
+                ),
+                child: Form(
+                  key: _form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!widget.editing) ...[
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: IconButton(
+                            key: const Key('open-settings'),
+                            tooltip: english ? 'Settings' : 'تنظیمات',
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.surface,
+                            ),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const SettingsPage(),
                               ),
                             ),
-                            const SizedBox(height: 12),
-                          ],
+                            icon: const Icon(Icons.settings_rounded, size: 22),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          english
+                              ? 'EMAIL VERIFIED · YOUR PROFILE'
+                              : 'ایمیل تأیید شد • حالا نوبت توست',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: scheme.primary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                           Text(
                             english
                                 ? 'Make Rahyar yours'
@@ -305,6 +340,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           DropdownButtonFormField<String>(
                             key: const Key('onboarding-grade'),
                             isExpanded: true,
+                            menuMaxHeight: 300,
                             initialValue: _grade,
                             decoration: InputDecoration(
                               labelText: english
@@ -338,6 +374,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           DropdownButtonFormField<String>(
                             key: const Key('onboarding-gender'),
                             isExpanded: true,
+                            menuMaxHeight: 300,
                             initialValue: _gender,
                             decoration: InputDecoration(
                               labelText: english ? 'Gender' : 'جنسیت',
@@ -483,8 +520,6 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                       ),
                     ),
                   ),
-          ),
-        ),
       ),
     );
   }

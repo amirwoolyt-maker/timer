@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/state/app_state.dart';
+import '../../core/theme/app_scenes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/scene_scaffold.dart';
 import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
 import 'account_page.dart';
@@ -92,8 +94,8 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
   void _open(String mode, {String? parentId, String? title}) =>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
-            appBar: AppBar(title: Text(title ?? _title)),
+          builder: (_) => SceneScaffold(
+            title: title ?? _title,
             body: CloudHubPage(mode: mode, parentId: parentId),
           ),
         ),
@@ -101,10 +103,8 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
   Widget _accountButton(bool english) => OutlinedButton.icon(
     onPressed: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(
-            title: Text(english ? 'Account' : 'حساب کاربری'),
-          ),
+        builder: (_) => SceneScaffold(
+          title: english ? 'Account' : 'حساب کاربری',
           body: const AccountPage(),
         ),
       ),
@@ -143,7 +143,6 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
           data: (user) {
             if (user == null) return const AccountPage();
             final isOffline = user.isOffline;
-            final primary = Theme.of(context).colorScheme.primary;
             final rows = ref.watch(cloudFeedProvider(_feed));
             return RefreshIndicator(
               onRefresh: () async {
@@ -163,17 +162,23 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                 }
               },
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  40 + MediaQuery.paddingOf(context).bottom,
+                ),
                 children: [
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(22),
                       gradient: LinearGradient(
-                        colors: [
-                          Color.lerp(const Color(0xFF103B32), primary, 0.2)!,
-                          const Color(0xFF1E2449),
-                        ],
+                        colors: ref
+                            .watch(appSceneProvider)
+                            .heroGradient(
+                              Theme.of(context).brightness == Brightness.dark,
+                            ),
                       ),
                     ),
                     child: Column(
@@ -182,7 +187,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                         const Icon(
                           Icons.hub_outlined,
                           size: 30,
-                          color: Color(0xFF8EECC7),
+                          color: Colors.white,
                         ),
                         const SizedBox(height: 10),
                         Text(
@@ -202,8 +207,8 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                               : (english
                                     ? 'Shared authenticated community space'
                                     : 'فضای مشترک کاربران واردشده'),
-                          style: const TextStyle(
-                            color: Color(0xFFCCDDD9),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: .90),
                             height: 1.8,
                           ),
                         ),
@@ -217,9 +222,9 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                         padding: const EdgeInsets.all(14),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.wifi_off_rounded,
-                              color: AppColors.amber,
+                              color: AppColors.amberOf(context),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -283,6 +288,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                     ),
                   if (widget.mode == 'messages' && widget.parentId == null)
                     DropdownButtonFormField<String>(
+                      menuMaxHeight: 300,
                       initialValue: _group,
                       decoration: InputDecoration(
                         labelText: english ? 'Group' : 'گروه مشترک',
@@ -343,6 +349,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                       minLines: 2,
                       maxLines: 5,
                       maxLength: widget.mode == 'rooms' ? 200 : 2000,
+                      scrollPadding: const EdgeInsets.only(bottom: 110),
                       decoration: InputDecoration(
                         labelText: widget.mode == 'rooms'
                             ? (english ? 'Room name & topic' : 'نام و موضوع اتاق')
@@ -354,6 +361,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                         alignLabelWithHint: true,
                       ),
                     ),
+                    const SizedBox(height: 10),
                     FilledButton.icon(
                       key: const Key('cloud-send'),
                       onPressed: _busy || isOffline ? null : _send,
@@ -371,7 +379,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                       padding: const EdgeInsets.all(8),
                       child: Text(
                         _error!,
-                        style: const TextStyle(color: AppColors.red),
+                        style: TextStyle(color: AppColors.redOf(context)),
                       ),
                     ),
                   const SizedBox(height: 18),
@@ -503,6 +511,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                         ? '${entry.body} study minutes in the last 7 days'
                         : '${faDigits(entry.body)} دقیقه مطالعه در هفت روز اخیر')
                   : entry.body,
+              scrollPhysics: const NeverScrollableScrollPhysics(),
               style: const TextStyle(height: 1.9),
             ),
             const SizedBox(height: 6),
@@ -510,7 +519,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
               english
                   ? '${entry.createdAt.toLocal().year}/${entry.createdAt.toLocal().month}/${entry.createdAt.toLocal().day}'
                   : formatJalali(entry.createdAt.toLocal()),
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: AppColors.mutedOf(context)),
             ),
             if (widget.mode == 'posts')
               TextButton.icon(
@@ -588,7 +597,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                 ),
           icon: Icon(
             mine == null ? Icons.favorite_border : Icons.favorite,
-            color: AppColors.red,
+            color: AppColors.redOf(context),
           ),
           label: Text(
             mine == null
@@ -624,7 +633,10 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                 english
                     ? 'Membership does not indicate live online presence.'
                     : 'عضویت به معنی حضور آنلاین در همین لحظه نیست.',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.mutedOf(context),
+                ),
               ),
               TextButton(
                 onPressed: _busy || user.isOffline

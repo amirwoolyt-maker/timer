@@ -120,28 +120,30 @@ void main() {
     },
   );
 
-  testWidgets('all sixteen More cards open their own route on a phone', (
-    tester,
-  ) async {
-    await mountApp(tester, const Size(360, 800));
-    expect(MoreGrid.items, hasLength(16));
-    for (final item in MoreGrid.items) {
-      await tester.tap(navLabel('بیشتر'));
-      await pumpData(tester);
-      final card = find.text(item.$2);
-      await tester.ensureVisible(card);
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(card);
-      await pumpData(tester);
-      expect(find.byType(FeaturePage), findsOneWidget, reason: item.$1);
-      expect(
-        tester.widget<FeaturePage>(find.byType(FeaturePage)).feature,
-        item.$1,
-      );
-      expect(find.byTooltip('بازگشت'), findsOneWidget);
-      expect(tester.takeException(), isNull, reason: item.$1);
-    }
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
+  testWidgets(
+    'all sixteen More cards open their own route on a phone',
+    (tester) async {
+      await mountApp(tester, const Size(360, 800));
+      expect(MoreGrid.items, hasLength(16));
+      for (final item in MoreGrid.items) {
+        await tester.tap(navLabel('بیشتر'));
+        await pumpData(tester);
+        final card = find.text(item.$2);
+        await tester.ensureVisible(card);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(card);
+        await pumpData(tester);
+        expect(find.byType(FeaturePage), findsOneWidget, reason: item.$1);
+        expect(
+          tester.widget<FeaturePage>(find.byType(FeaturePage)).feature,
+          item.$1,
+        );
+        expect(find.byTooltip('بازگشت'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: item.$1);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 }

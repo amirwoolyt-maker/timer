@@ -52,7 +52,7 @@ class AlarmRingingService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val record = prefs.getString("alarm:$id", "{}") ?: "{}"
         val label = if (preview) "پیش‌نمایش صدای زنگ" else try {
-            JSONObject(record).optString("label", "بیدار شو!")
+            JSONObject(record).optString("label").ifBlank { "بیدار شو!" }
         } catch (_: Exception) { "بیدار شو!" }
         val notification = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this))
             .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(label)

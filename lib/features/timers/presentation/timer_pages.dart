@@ -1,5 +1,23 @@
 part of '../../feature_pages.dart';
 
+final studyDayProvider = NotifierProvider<StudyDayNotifier, DateTime>(
+  StudyDayNotifier.new,
+);
+
+class StudyDayNotifier extends Notifier<DateTime> {
+  @override
+  DateTime build() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  void syncToday() {
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day);
+    if (state != midnight) state = midnight;
+  }
+}
+
 final studyTimerProvider =
     NotifierProvider<StudyTimerController, StudyTimerState>(
       StudyTimerController.new,
@@ -127,6 +145,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
   /// Reconcile wall-clock time immediately after returning from the lock screen.
   Future<void> refresh() async {
     if (!ref.mounted || !state.ready) return;
+    ref.read(studyDayProvider.notifier).syncToday();
     if (PlatformServices.supportsBackgroundAlarms) {
       final ringing = await PlatformServices.pendingStudyTimerId();
       if (!ref.mounted) return;
@@ -186,7 +205,9 @@ class StudyTimerController extends Notifier<StudyTimerState> {
   }
 
   void _tick() {
-    if (!ref.mounted || !state.running) return;
+    if (!ref.mounted) return;
+    ref.read(studyDayProvider.notifier).syncToday();
+    if (!state.running) return;
     if (!state.countingUp &&
         state.clock.elapsedAt(DateTime.now()) >= state.duration) {
       unawaited(_completePhase());
@@ -405,6 +426,7 @@ class StudyTimerPage extends ConsumerWidget {
   final bool focusOnly;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final primary = Theme.of(context).colorScheme.primary;
     final state = ref.watch(studyTimerProvider);
     final controller = ref.read(studyTimerProvider.notifier);
     final english = ref.watch(languageProvider);
@@ -454,14 +476,14 @@ class StudyTimerPage extends ConsumerWidget {
               color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: AppColors.emerald.withValues(alpha: .28),
+                color: primary.withValues(alpha: .28),
               ),
             ),
             child: Column(
               children: [
                 Icon(
                   state.breakPhase ? Icons.coffee_outlined : Icons.spa_outlined,
-                  color: AppColors.emerald,
+                  color: primary,
                   size: 30,
                 ),
                 const SizedBox(height: 10),
@@ -500,8 +522,8 @@ class StudyTimerPage extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(10),
                     child: LinearProgressIndicator(
                       value: 1 - seconds / state.duration,
-                      backgroundColor: AppColors.emerald.withValues(alpha: .12),
-                      color: AppColors.emerald,
+                      backgroundColor: primary.withValues(alpha: .12),
+                      color: primary,
                       minHeight: 5,
                     ),
                   ),
@@ -610,8 +632,8 @@ class StudyTimerPage extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Text(
                   '${digits(state.cycles)} ${tr('چرخه', 'cycles')}',
-                  style: const TextStyle(
-                    color: AppColors.emerald,
+                  style: TextStyle(
+                    color: primary,
                     fontSize: 12,
                   ),
                 ),
@@ -644,7 +666,7 @@ class StudyTimerPage extends ConsumerWidget {
                     'جلسه‌های یک دقیقه‌ای و بیشتر به آمار اضافه می‌شوند.',
                     'Sessions of one minute or more count toward your progress.',
                   ),
-                  color: AppColors.emerald,
+                  color: primary,
                 ),
                 ...items
                     .take(8)
@@ -695,6 +717,7 @@ class StudyTimerPage extends ConsumerWidget {
     WidgetRef ref,
     String current,
   ) async {
+    final english = ref.read(languageProvider);
     final text = TextEditingController(text: current);
     final books = await ref
         .read(databaseProvider)
@@ -706,54 +729,59 @@ class StudyTimerPage extends ConsumerWidget {
     }
     final saved = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('موضوع مطالعه'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: text,
-                autofocus: true,
-                maxLength: 80,
-                decoration: const InputDecoration(
-                  labelText: 'درس یا موضوع دلخواه',
+      builder: (context) => _DialogControllers(
+        controllers: [text],
+        child: AlertDialog(
+          title: Text(english ? 'Study subject' : 'موضوع مطالعه'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: text,
+                  autofocus: true,
+                  maxLength: 80,
+                  decoration: InputDecoration(
+                    labelText: english
+                        ? 'Book or custom topic'
+                        : 'درس یا موضوع دلخواه',
+                  ),
                 ),
-              ),
-              if (books.isNotEmpty)
-                Wrap(
-                  spacing: 5,
-                  children: books
-                      .map(
-                        (book) => ActionChip(
-                          label: Text(book.title),
-                          onPressed: () => text.text = book.title,
-                        ),
-                      )
-                      .toList(),
-                ),
-            ],
+                if (books.isNotEmpty)
+                  Wrap(
+                    spacing: 5,
+                    children: books
+                        .map(
+                          (book) => ActionChip(
+                            label: Text(book.title),
+                            onPressed: () => text.text = book.title,
+                          ),
+                        )
+                        .toList(),
+                  ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(english ? 'Cancel' : 'انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, text.text.trim()),
+              child: Text(english ? 'Select' : 'انتخاب'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('انصراف'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, text.text.trim()),
-            child: const Text('انتخاب'),
-          ),
-        ],
       ),
     );
-    text.dispose();
     if (saved != null) {
       await ref.read(studyTimerProvider.notifier).configure(subject: saved);
     }
   }
 
   Future<void> _settings(BuildContext context, WidgetRef ref) async {
+    final english = ref.read(languageProvider);
     final state = ref.read(studyTimerProvider);
     var work = state.workMinutes.toDouble(),
         rest = state.breakMinutes.toDouble();
@@ -761,11 +789,15 @@ class StudyTimerPage extends ConsumerWidget {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => AlertDialog(
-          title: const Text('زمان دلخواه'),
+          title: Text(english ? 'Custom duration' : 'زمان دلخواه'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('مطالعه: ${faDigits(work.round())} دقیقه'),
+              Text(
+                english
+                    ? 'Study: ${work.round()} min'
+                    : 'مطالعه: ${faDigits(work.round())} دقیقه',
+              ),
               Slider(
                 value: work,
                 min: 1,
@@ -773,7 +805,11 @@ class StudyTimerPage extends ConsumerWidget {
                 divisions: 179,
                 onChanged: (v) => setDialog(() => work = v),
               ),
-              Text('استراحت: ${faDigits(rest.round())} دقیقه'),
+              Text(
+                english
+                    ? 'Break: ${rest.round()} min'
+                    : 'استراحت: ${faDigits(rest.round())} دقیقه',
+              ),
               Slider(
                 value: rest,
                 min: 1,
@@ -786,11 +822,11 @@ class StudyTimerPage extends ConsumerWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('انصراف'),
+              child: Text(english ? 'Cancel' : 'انصراف'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('ذخیره'),
+              child: Text(english ? 'Save' : 'ذخیره'),
             ),
           ],
         ),
@@ -806,15 +842,13 @@ class StudyTimerPage extends ConsumerWidget {
 
 final _todayStudySessionsProvider = StreamProvider<List<StudySession>>((ref) {
   final db = ref.watch(databaseProvider);
-  final now = DateTime.now(), start = DateTime.now();
-  final midnight = DateTime(start.year, start.month, start.day);
+  final midnight = ref.watch(studyDayProvider);
+  final nextMidnight = midnight.add(const Duration(days: 1));
   return (db.select(db.studySessions)
         ..where(
           (row) =>
               row.startedAt.isBiggerOrEqualValue(midnight) &
-              row.startedAt.isSmallerThanValue(
-                DateTime(now.year, now.month, now.day + 1),
-              ),
+              row.startedAt.isSmallerThanValue(nextMidnight),
         )
         ..orderBy([(row) => OrderingTerm.desc(row.startedAt)]))
       .watch();
@@ -827,21 +861,24 @@ class FocusModePage extends ConsumerWidget {
     canPop: !ref.watch(studyTimerProvider).running,
     onPopInvokedWithResult: (didPop, _) async {
       if (didPop) return;
+      final english = ref.read(languageProvider);
       final leave = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('آیا مطمئنی؟'),
-          content: const Text(
-            'با خروج، جلسهٔ تمرکز مکث می‌شود و پیشرفتت باقی می‌ماند.',
+          title: Text(english ? 'Are you sure?' : 'آیا مطمئنی؟'),
+          content: Text(
+            english
+                ? 'Leaving will pause your focus session and keep your progress.'
+                : 'با خروج، جلسهٔ تمرکز مکث می‌شود و پیشرفتت باقی می‌ماند.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('ادامهٔ تمرکز'),
+              child: Text(english ? 'Keep focusing' : 'ادامهٔ تمرکز'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('خروج'),
+              child: Text(english ? 'Leave' : 'خروج'),
             ),
           ],
         ),

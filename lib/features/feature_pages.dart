@@ -9,15 +9,18 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
+import '../core/localization/app_strings.dart';
 import '../core/theme/app_theme.dart';
 import '../core/state/app_state.dart';
 import '../core/utils/alarm_challenge.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/study_clock.dart';
+import '../core/widgets/rahyar_logo.dart';
 import '../core/platform/platform_services.dart';
 import '../core/platform/task_reminders.dart';
 import '../data/online/online_backend.dart';
 import '../data/local/app_database.dart';
+import '../data/catalog/iran_curriculum.dart';
 import '../data/catalog/iran_universities.dart';
 import '../data/repositories/providers.dart';
 import 'online/account_page.dart';
@@ -82,13 +85,13 @@ const featureTitles = <String, String>{
   'studyRoom': 'اتاق مطالعه',
   'templates': 'الگوها',
   'trash': 'سطل زباله',
-  'resources': 'منابع درسی',
+  'resources': 'منابع و دروس',
   'uniRanking': 'شناخت دانشگاه‌ها',
-  'chat': 'چت با کنکوری‌ها',
+  'chat': 'تالار گفت‌وگو',
   'focus': 'حالت تمرکز',
   'location': 'یادآور مکان',
   'smartAlarm': 'بیدار شو!',
-  'period': 'چرخه پریود',
+  'period': 'چرخه سلامت',
   'profile': 'پروفایل',
   'account': 'حساب کاربری',
 };
@@ -102,9 +105,9 @@ const featureTitlesEn = <String, String>{
   'studyRoom': 'Study rooms',
   'templates': 'Templates',
   'trash': 'Trash',
-  'resources': 'Study resources',
+  'resources': 'Curriculum & resources',
   'uniRanking': 'Universities',
-  'chat': 'Community chat',
+  'chat': 'Discussion forum',
   'focus': 'Focus mode',
   'location': 'Place reminders',
   'smartAlarm': 'Smart alarm',
@@ -112,6 +115,35 @@ const featureTitlesEn = <String, String>{
   'profile': 'Profile',
   'account': 'Account',
 };
+
+int calculateActivityStreak(
+  List<Task> tasks,
+  List<StudySession> sessions, [
+  DateTime? nowOverride,
+]) {
+  final now = nowOverride ?? DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final activeDays = <DateTime>{
+    for (final item in sessions)
+      DateTime(item.startedAt.year, item.startedAt.month, item.startedAt.day),
+    for (final task in tasks)
+      if (task.completed && task.completedAt != null)
+        DateTime(
+          task.completedAt!.year,
+          task.completedAt!.month,
+          task.completedAt!.day,
+        ),
+  };
+  var cursor = activeDays.contains(today)
+      ? today
+      : today.subtract(const Duration(days: 1));
+  var streak = 0;
+  while (activeDays.contains(cursor)) {
+    streak++;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return streak;
+}
 
 class AppNavigation extends ConsumerWidget {
   const AppNavigation({
@@ -123,9 +155,11 @@ class AppNavigation extends ConsumerWidget {
   final ValueChanged<AppTab> onSelect;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final labels = ref.watch(languageProvider)
-        ? const ['Tasks', 'Focus', 'Notes', 'Community', 'More']
-        : const ['کارها', 'تمرکز', 'یادداشت', 'همراهان', 'بیشتر'];
+    final english = ref.watch(languageProvider);
+    final s = AppStrings(english);
+    final labels = english
+        ? [s.tasks, s.timer, s.notes, s.social, 'More']
+        : ['کارها', s.timer, 'یادداشت', s.social, s.more];
     final compact =
         MediaQuery.sizeOf(context).width < 340 ||
         MediaQuery.textScalerOf(context).scale(10.5) > 12;
@@ -136,13 +170,15 @@ class AppNavigation extends ConsumerWidget {
       Icons.groups_2_outlined,
       Icons.grid_view_rounded,
     ];
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: Theme.of(context).dividerColor),
       ),
       child: Row(
         children: List.generate(AppTab.values.length, (index) {
@@ -163,7 +199,7 @@ class AppNavigation extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     decoration: BoxDecoration(
                       color: active
-                          ? AppColors.emerald.withValues(alpha: .13)
+                          ? primary.withValues(alpha: .13)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -178,7 +214,7 @@ class AppNavigation extends ConsumerWidget {
                           child: Icon(
                             icons[index],
                             size: 21,
-                            color: active ? AppColors.emerald : AppColors.muted,
+                            color: active ? primary : muted,
                           ),
                         ),
                         if (!compact) ...[
@@ -189,9 +225,7 @@ class AppNavigation extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 10.5,
-                              color: active
-                                  ? AppColors.emerald
-                                  : AppColors.muted,
+                              color: active ? primary : muted,
                             ),
                           ),
                         ],
@@ -238,7 +272,7 @@ class SectionTitle extends StatelessWidget {
           TextButton(
             onPressed: onTap,
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.emerald,
+              foregroundColor: Theme.of(context).colorScheme.primary,
               visualDensity: VisualDensity.compact,
             ),
             child: Text(action!),
@@ -266,7 +300,7 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: Theme.of(context).dividerColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,7 +313,10 @@ class StatCard extends StatelessWidget {
           ),
           Text(
             label,
-            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: 10.5,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -300,38 +337,44 @@ class EmptyState extends StatelessWidget {
   final String title, subtitle, action;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(23),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: AppColors.border),
-    ),
-    child: Column(
-      children: [
-        Icon(icon, size: 36, color: AppColors.emerald),
-        const SizedBox(height: 9),
-        Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.muted, fontSize: 12),
-        ),
-        const SizedBox(height: 13),
-        OutlinedButton.icon(
-          onPressed: onTap,
-          icon: const Icon(Icons.add_rounded, size: 17),
-          label: Text(action),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.emerald,
-            side: const BorderSide(color: AppColors.emerald),
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(23),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 36, color: primary),
+          const SizedBox(height: 9),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 13),
+          OutlinedButton.icon(
+            onPressed: onTap,
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: Text(action),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: primary,
+              side: BorderSide(color: primary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class InfoTile extends StatelessWidget {
@@ -353,7 +396,7 @@ class InfoTile extends StatelessWidget {
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: AppColors.border),
+      border: Border.all(color: Theme.of(context).dividerColor),
     ),
     child: Row(
       children: [
@@ -381,7 +424,10 @@ class InfoTile extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),

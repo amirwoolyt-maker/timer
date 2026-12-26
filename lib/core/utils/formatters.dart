@@ -34,6 +34,19 @@ String formatJalali(DateTime date, {bool withYear = true}) {
   return withYear ? '$result ${faDigits(jalali.year)}' : result;
 }
 
+String formatJalaliMonthYear(Jalali date) =>
+    '${jalaliMonths[date.month - 1]} ${faDigits(date.year)}';
+
+String normalizePersianSearch(String value) => value
+    .trim()
+    .toLowerCase()
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll('ة', 'ه')
+    .replaceAll('أ', 'ا')
+    .replaceAll('إ', 'ا')
+    .replaceAll('‌', ' ');
+
 String formatClock(DateTime date) =>
     '${faDigits(date.hour.toString().padLeft(2, '0'))}:${faDigits(date.minute.toString().padLeft(2, '0'))}';
 

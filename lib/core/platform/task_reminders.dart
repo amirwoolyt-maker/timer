@@ -26,7 +26,7 @@ abstract final class TaskReminders {
         return ReminderResult.notNeeded;
       }
       if (requestPermission &&
-          !await PlatformServices.requestAlarmPermissions()) {
+          !await PlatformServices.requestAlarmPermissions(fullScreen: false)) {
         return ReminderResult.permissionDenied;
       }
       final saved = await PlatformServices.scheduleTask(

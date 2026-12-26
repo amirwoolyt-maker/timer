@@ -13,7 +13,7 @@ class AlarmReceiver : BroadcastReceiver() {
         AlarmScheduler.preferences(context).edit().putString("activeAlarm", id).apply()
         val service = Intent(context, AlarmRingingService::class.java).putExtra("alarmId", id)
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
-        AlarmScheduler.schedule(context, JSONObject(record))
+        AlarmScheduler.schedule(context, JSONObject(record), forceNextDay = true)
     }
 }
 

@@ -164,7 +164,7 @@ class StudyTimerRingingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
         val notification = builder.setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(record.optString("title", "زمان تمام شد"))
+            .setContentTitle(record.optString("title").ifBlank { "زمان تمام شد" })
             .setContentText("زمان تمام شد؛ برای قطع صدا دکمهٔ زیر را بزن.")
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true).setContentIntent(StudyTimerScheduler.openIntent(this))

@@ -2,7 +2,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/rahyar_logo.dart';
 import '../../data/online/online_backend.dart';
 import 'profile_setup_page.dart';
 
@@ -30,9 +32,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 
   Future<void> _send() async {
+    final english = ref.read(languageProvider);
     if (_busy || _remaining > 0) return;
     if (!validEmail(normalizeEmail(_email.text))) {
-      setState(() => _error = 'یک نشانی ایمیل معتبر وارد کن.');
+      setState(
+        () => _error = english
+            ? 'Enter a valid email address.'
+            : 'یک نشانی ایمیل معتبر وارد کن.',
+      );
       return;
     }
     final backend = ref.read(onlineBackendProvider);
@@ -49,7 +56,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         _challenge = challenge;
         _code.clear();
         _resendAt = DateTime.now().add(const Duration(seconds: 60));
-        _notice = 'کد به ایمیلت ارسال شد؛ پوشهٔ Spam را هم بررسی کن.';
+        _notice = english
+            ? 'Code sent to your email; check Spam if needed.'
+            : 'کد به ایمیلت ارسال شد؛ پوشهٔ Spam را هم بررسی کن.';
       });
       _timer?.cancel();
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -57,17 +66,24 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         if (mounted) setState(() {});
       });
     } catch (error) {
-      if (mounted) setState(() => _error = onlineError(error));
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _verify() async {
+    final english = ref.read(languageProvider);
     if (_busy || _challenge == null) return;
     final code = normalizeEmailCode(_code.text);
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(() => _error = 'کد شش‌رقمی ایمیل را وارد کن.');
+      setState(
+        () => _error = english
+            ? 'Enter the 6-digit email code.'
+            : 'کد شش‌رقمی ایمیل را وارد کن.',
+      );
       return;
     }
     setState(() {
@@ -84,7 +100,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       Navigator.of(context).popUntil((route) => route.isFirst);
       ref.invalidate(cloudUserProvider);
     } catch (error) {
-      if (mounted) setState(() => _error = onlineError(error));
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -95,6 +113,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     bool returnToRoot = false,
   }) async {
     if (_busy) return;
+    final english = ref.read(languageProvider);
     setState(() {
       _busy = true;
       _error = null;
@@ -109,18 +128,20 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       ref.invalidate(cloudUserProvider);
       if (!mounted) return;
       setState(() {
-        _notice = 'انجام شد.';
+        _notice = english ? 'Done.' : 'انجام شد.';
         _challenge = null;
         _resendAt = null;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = onlineError(error));
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Widget _feedback() => Column(
+  Widget _feedback(Color primary) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (_busy)
@@ -131,10 +152,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       if (_notice != null && !_busy)
         Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: Text(
-            _notice!,
-            style: const TextStyle(color: AppColors.emerald, height: 1.7),
-          ),
+          child: Text(_notice!, style: TextStyle(color: primary, height: 1.7)),
         ),
       if (_error != null)
         Semantics(
@@ -152,7 +170,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   Widget _login(BuildContext context) {
     final verifying = _challenge != null;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final english = ref.watch(languageProvider);
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 28, 24, 30),
       child: Column(
@@ -161,30 +181,24 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.emerald.withValues(alpha: .14),
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 27,
-                  color: AppColors.emerald,
-                ),
-              ),
+              const RahyarLogo(size: 46, showBadge: true),
               const SizedBox(width: 12),
-              const Text(
-                'راهیار',
-                style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
+              Text(
+                english ? 'Rahyar' : 'راهیار',
+                style: const TextStyle(
+                  fontSize: 27,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          const Text(
-            'برای روزهایی که می‌خواهی جلوتر بروی',
+          Text(
+            english
+                ? 'For the days you want to move forward'
+                : 'برای روزهایی که می‌خواهی جلوتر بروی',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, height: 1.8),
+            style: const TextStyle(fontSize: 13, height: 1.8),
           ),
           const SizedBox(height: 28),
           Center(
@@ -197,9 +211,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.emerald.withValues(alpha: .14),
-                      ),
+                      border: Border.all(color: primary.withValues(alpha: .16)),
                     ),
                   ),
                   Container(
@@ -209,22 +221,18 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
                         colors: [
-                          AppColors.emerald.withValues(alpha: .25),
+                          primary.withValues(alpha: .25),
                           const Color(0xFF7066D9).withValues(alpha: .16),
                         ],
                       ),
-                      border: Border.all(
-                        color: AppColors.emerald.withValues(alpha: .3),
-                      ),
+                      border: Border.all(color: primary.withValues(alpha: .3)),
                     ),
                     child: Icon(
                       verifying
                           ? Icons.mark_email_read_outlined
                           : Icons.alternate_email_rounded,
                       size: 47,
-                      color: dark
-                          ? const Color(0xFF99F4D0)
-                          : AppColors.emeraldDark,
+                      color: primary,
                     ),
                   ),
                   Positioned(
@@ -236,7 +244,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         shape: BoxShape.circle,
                         color: Theme.of(context).colorScheme.surface,
                         border: Border.all(
-                          color: AppColors.emerald.withValues(alpha: .25),
+                          color: primary.withValues(alpha: .25),
                         ),
                       ),
                       child: const Icon(
@@ -263,12 +271,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   context,
                 ).colorScheme.surface.withValues(alpha: .94),
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: AppColors.emerald.withValues(alpha: .22),
-                ),
+                border: Border.all(color: primary.withValues(alpha: .22)),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.emerald.withValues(alpha: .04),
+                    color: primary.withValues(alpha: .04),
                     blurRadius: 32,
                     offset: const Offset(0, 12),
                   ),
@@ -283,7 +289,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         width: 28,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: AppColors.emerald,
+                          color: primary,
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
@@ -293,8 +299,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         height: 4,
                         decoration: BoxDecoration(
                           color: verifying
-                              ? AppColors.emerald
-                              : AppColors.emerald.withValues(alpha: .18),
+                              ? primary
+                              : primary.withValues(alpha: .18),
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
@@ -302,12 +308,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       Expanded(
                         child: Text(
                           verifying
-                              ? '۲ از ۳ • تأیید ایمیل'
-                              : '۱ از ۳ • ورود / ساخت حساب',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppColors.muted,
-                          ),
+                              ? (english
+                                    ? '2 of 3 • Verify email'
+                                    : '۲ از ۳ • تأیید ایمیل')
+                              : (english
+                                    ? '1 of 3 • Sign in / Create account'
+                                    : '۱ از ۳ • ورود / ساخت حساب'),
+                          style: TextStyle(fontSize: 10, color: muted),
                           textAlign: TextAlign.end,
                         ),
                       ),
@@ -315,7 +322,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   ),
                   const SizedBox(height: 19),
                   Text(
-                    verifying ? 'ایمیلت را بررسی کن' : 'به راهیار خوش آمدی',
+                    verifying
+                        ? (english
+                              ? 'Check your email'
+                              : 'ایمیلت را بررسی کن')
+                        : (english
+                              ? 'Welcome to Rahyar'
+                              : 'به راهیار خوش آمدی'),
                     style: const TextStyle(
                       fontSize: 23,
                       fontWeight: FontWeight.w800,
@@ -324,8 +337,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   const SizedBox(height: 8),
                   Text(
                     verifying
-                        ? 'کد شش‌رقمی را وارد کن؛ برای حساب تازه، در گام بعد پروفایلت را می‌سازیم.'
-                        : 'با ایمیل وارد شو یا حساب بساز. بعد از تأیید، نام، سن، پایه و آواتارت را انتخاب می‌کنی. رمز عبور لازم نیست.',
+                        ? (english
+                              ? 'Enter the 6-digit code. For a new account, we will set up your profile next.'
+                              : 'کد شش‌رقمی را وارد کن؛ برای حساب تازه، در گام بعد پروفایلت را می‌سازیم.')
+                        : (english
+                              ? 'Sign in or create an account with your email. Next you will choose your name, age, level, and avatar. No password needed.'
+                              : 'با ایمیل وارد شو یا حساب بساز. بعد از تأیید، نام، سن، پایه و آواتارت را انتخاب می‌کنی. رمز عبور لازم نیست.'),
                     style: const TextStyle(height: 1.9, fontSize: 12),
                   ),
                   const SizedBox(height: 21),
@@ -338,10 +355,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email],
                       onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        labelText: 'آدرس ایمیل',
+                      decoration: InputDecoration(
+                        labelText: english ? 'Email address' : 'آدرس ایمیل',
                         hintText: 'you@example.com',
-                        prefixIcon: Icon(Icons.alternate_email_rounded),
+                        prefixIcon: const Icon(Icons.alternate_email_rounded),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -354,11 +371,18 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           borderRadius: BorderRadius.circular(15),
                         ),
                       ),
-                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                      icon: Icon(
+                        english
+                            ? Icons.arrow_forward_rounded
+                            : Icons.arrow_back_rounded,
+                        size: 20,
+                      ),
                       label: Text(
                         _remaining > 0
-                            ? 'ارسال دوباره پس از $_remaining ثانیه'
-                            : 'دریافت کد ورود',
+                            ? (english
+                                  ? 'Resend in ${_remaining}s'
+                                  : 'ارسال دوباره پس از $_remaining ثانیه')
+                            : (english ? 'Send sign-in code' : 'دریافت کد ورود'),
                       ),
                     ),
                   ] else ...[
@@ -388,8 +412,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       ),
                       autofillHints: const [AutofillHints.oneTimeCode],
                       onSubmitted: (_) => _verify(),
-                      decoration: const InputDecoration(
-                        labelText: 'کد شش‌رقمی',
+                      decoration: InputDecoration(
+                        labelText: english ? '6-digit code' : 'کد شش‌رقمی',
                         hintText: '------',
                         counterText: '',
                       ),
@@ -404,7 +428,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           borderRadius: BorderRadius.circular(15),
                         ),
                       ),
-                      child: const Text('تأیید و ورود به راهیار'),
+                      child: Text(
+                        english
+                            ? 'Verify and enter Rahyar'
+                            : 'تأیید و ورود به راهیار',
+                      ),
                     ),
                     const SizedBox(height: 8),
                     OutlinedButton(
@@ -412,8 +440,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       onPressed: _busy || _remaining > 0 ? null : _send,
                       child: Text(
                         _remaining > 0
-                            ? 'ارسال دوباره پس از $_remaining ثانیه'
-                            : 'ارسال دوبارهٔ کد',
+                            ? (english
+                                  ? 'Resend in ${_remaining}s'
+                                  : 'ارسال دوباره پس از $_remaining ثانیه')
+                            : (english ? 'Resend code' : 'ارسال دوبارهٔ کد'),
                       ),
                     ),
                     TextButton(
@@ -425,51 +455,55 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                               _error = null;
                               _notice = null;
                             }),
-                      child: const Text('اصلاح آدرس ایمیل'),
+                      child: Text(
+                        english ? 'Change email address' : 'اصلاح آدرس ایمیل',
+                      ),
                     ),
                     if (_challenge!.phrase.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.emerald.withValues(alpha: .07),
+                          color: primary.withValues(alpha: .07),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: SelectableText(
-                          'عبارت امنیتی: ${_challenge!.phrase}\nاین عبارت باید در ایمیل هم یکسان باشد.',
+                          english
+                              ? 'Security phrase: ${_challenge!.phrase}\nMake sure this phrase matches your email.'
+                              : 'عبارت امنیتی: ${_challenge!.phrase}\nاین عبارت باید در ایمیل هم یکسان باشد.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 11, height: 1.8),
                         ),
                       ),
                   ],
-                  _feedback(),
+                  _feedback(primary),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 20),
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.lock_outline_rounded,
-                color: AppColors.emerald,
-                size: 15,
-              ),
-              SizedBox(width: 6),
+              Icon(Icons.lock_outline_rounded, color: primary, size: 15),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'بدون رمز عبور • ورود با تأیید ایمیل',
+                  english
+                      ? 'Passwordless • Email code sign-in'
+                      : 'بدون رمز عبور • ورود با تأیید ایمیل',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11),
+                  style: const TextStyle(fontSize: 11),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          const Text(
-            'با اولین تأیید، حسابت ساخته می‌شود. کارها و یادداشت‌های شخصی روی همین دستگاه می‌مانند و خودکار منتشر نمی‌شوند.',
+          Text(
+            english
+                ? 'Your account is created on first verification. Personal tasks and notes stay on this device and are never uploaded automatically.'
+                : 'با اولین تأیید، حسابت ساخته می‌شود. کارها و یادداشت‌های شخصی روی همین دستگاه می‌مانند و خودکار منتشر نمی‌شوند.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, height: 1.9),
+            style: const TextStyle(fontSize: 11, height: 1.9),
           ),
         ],
       ),
@@ -477,6 +511,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 
   Widget _profile(BuildContext context, CloudUser user) {
+    final english = ref.watch(languageProvider);
+    final primary = Theme.of(context).colorScheme.primary;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -484,10 +520,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         children: [
           Center(child: ProfileAvatar(avatar: user.profile.avatar, radius: 38)),
           const SizedBox(height: 16),
-          const Text(
-            'حساب آنلاین تو',
+          Text(
+            english ? 'Your online account' : 'حساب آنلاین تو',
             textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 24),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 24),
           ),
           const SizedBox(height: 12),
           SelectableText(
@@ -509,12 +545,18 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               ),
             ),
             icon: const Icon(Icons.edit_outlined),
-            label: const Text('ویرایش نام، سن و پروفایل'),
+            label: Text(
+              english
+                  ? 'Edit name, age and profile'
+                  : 'ویرایش نام، سن و پروفایل',
+            ),
           ),
           const SizedBox(height: 14),
-          const Text(
-            'نام، سن، پایه، جنسیت و آواتارت را از ویرایش پروفایل تغییر بده. ایمیل و اطلاعات تحصیلی‌ات در پست‌ها و چت نمایش داده نمی‌شوند. خروج از حساب، داده‌های آفلاین این دستگاه را پاک نمی‌کند.',
-            style: TextStyle(height: 1.9, fontSize: 12),
+          Text(
+            english
+                ? 'Update your name, age, level, gender and avatar from Edit Profile. Your email and academic details stay hidden from posts and chat. Signing out keeps your offline data on this device.'
+                : 'نام، سن، پایه، جنسیت و آواتارت را از ویرایش پروفایل تغییر بده. ایمیل و اطلاعات تحصیلی‌ات در پست‌ها و چت نمایش داده نمی‌شوند. خروج از حساب، داده‌های آفلاین این دستگاه را پاک نمی‌کند.',
+            style: const TextStyle(height: 1.9, fontSize: 12),
           ),
           TextButton.icon(
             onPressed: _busy
@@ -524,9 +566,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                     returnToRoot: true,
                   ),
             icon: const Icon(Icons.logout),
-            label: const Text('خروج از حساب آنلاین'),
+            label: Text(
+              english ? 'Sign out of online account' : 'خروج از حساب آنلاین',
+            ),
           ),
-          _feedback(),
+          _feedback(primary),
         ],
       ),
     );
@@ -534,6 +578,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
     if (ref.watch(onlineBackendProvider) == null) {
       return const OnlineSetupNotice();
     }
@@ -546,10 +591,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(onlineError(error), textAlign: TextAlign.center),
+                Text(
+                  onlineError(error, english: english),
+                  textAlign: TextAlign.center,
+                ),
                 TextButton(
                   onPressed: () => ref.invalidate(cloudUserProvider),
-                  child: const Text('تلاش دوباره'),
+                  child: Text(english ? 'Try again' : 'تلاش دوباره'),
                 ),
               ],
             ),
@@ -560,26 +608,34 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 }
 
-class OnlineSetupNotice extends StatelessWidget {
+class OnlineSetupNotice extends ConsumerWidget {
   const OnlineSetupNotice({super.key});
   @override
-  Widget build(BuildContext context) => const SingleChildScrollView(
-    padding: EdgeInsets.all(24),
-    child: Column(
-      children: [
-        Icon(Icons.cloud_outlined, size: 52, color: AppColors.emerald),
-        SizedBox(height: 16),
-        Text(
-          'اتصال آنلاین هنوز تنظیم نشده',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        SizedBox(height: 12),
-        Text(
-          'سازنده باید پروژهٔ سرویس آنلاین را به این نسخه متصل کند. ورود ایمیلی و ارتباط با دیگران بعد از این مرحله فعال می‌شود؛ ابزارهای شخصی آفلاین در دسترس‌اند.',
-          textAlign: TextAlign.center,
-          style: TextStyle(height: 1.9),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final english = ref.watch(languageProvider);
+    final primary = Theme.of(context).colorScheme.primary;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Icon(Icons.cloud_outlined, size: 52, color: primary),
+          const SizedBox(height: 16),
+          Text(
+            english
+                ? 'Online service is not configured yet'
+                : 'اتصال آنلاین هنوز تنظیم نشده',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            english
+                ? 'The developer needs to connect an Appwrite project to this build. Email sign-in and community spaces activate once configured; all offline personal tools remain available.'
+                : 'سازنده باید پروژهٔ سرویس آنلاین را به این نسخه متصل کند. ورود ایمیلی و ارتباط با دیگران بعد از این مرحله فعال می‌شود؛ ابزارهای شخصی آفلاین در دسترس‌اند.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(height: 1.9),
+          ),
+        ],
+      ),
+    );
+  }
 }

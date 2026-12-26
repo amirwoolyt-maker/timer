@@ -44,9 +44,9 @@ class ProfilePage extends ConsumerWidget {
         children: [
           Card(
             child: ListTile(
-              leading: const Icon(
+              leading: Icon(
                 Icons.cloud_done_outlined,
-                color: AppColors.emerald,
+                color: Theme.of(context).colorScheme.primary,
               ),
               title: Text(
                 english ? 'Online account' : 'حساب آنلاین و ورود ایمیلی',
@@ -56,7 +56,9 @@ class ProfilePage extends ConsumerWidget {
                     ? 'Email code • shared community'
                     : 'کد یک‌بارمصرف ایمیلی • فضای مشترک همراهان',
               ),
-              trailing: const Icon(Icons.chevron_left),
+              trailing: Icon(
+                english ? Icons.chevron_right : Icons.chevron_left,
+              ),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => Scaffold(
@@ -71,11 +73,13 @@ class ProfilePage extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           if (user?.isOffline ?? false)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                'حالت آفلاین؛ پروفایل ذخیره‌شده نمایش داده می‌شود. برای ویرایش اطلاعات حساب، به اینترنت وصل شو.',
-                style: TextStyle(height: 1.8),
+                english
+                    ? 'Offline mode: showing your saved profile. Connect to the internet to edit your online account.'
+                    : 'حالت آفلاین؛ پروفایل ذخیره‌شده نمایش داده می‌شود. برای ویرایش اطلاعات حساب، به اینترنت وصل شو.',
+                style: const TextStyle(height: 1.8),
               ),
             ),
           Card(
@@ -96,13 +100,7 @@ class ProfilePage extends ConsumerWidget {
                   Text(
                     [
                       if (grade.isNotEmpty)
-                        english
-                            ? (grade == 'student'
-                                  ? 'University'
-                                  : grade == 'elementary'
-                                  ? 'Elementary'
-                                  : 'Grade $grade')
-                            : educationGrades[grade] ?? grade,
+                        educationGradeLabel(grade, english: english),
                       if (subject.isNotEmpty) subject,
                       if (age.isNotEmpty) english ? '$age years' : '$age سال',
                       if (gender.isNotEmpty)
@@ -147,6 +145,17 @@ class ProfilePage extends ConsumerWidget {
                 : 'کتاب‌ها ذخیره می‌شوند و در تایمر درس قابل انتخاب‌اند.',
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('pick-curriculum-book'),
+            onPressed: () => _pickFromCurriculum(context, ref, grade, subject),
+            icon: const Icon(Icons.auto_stories_outlined, size: 18),
+            label: Text(
+              english
+                  ? 'Add from Iranian curriculum (General & Specialized)'
+                  : 'افزودن از کتاب‌های رسمی ایران (عمومی و تخصصی)',
+            ),
+          ),
           const SizedBox(height: 12),
           ref
               .watch(booksProvider)
@@ -169,13 +178,15 @@ class ProfilePage extends ConsumerWidget {
                               (book) => Card(
                                 margin: const EdgeInsets.only(bottom: 8),
                                 child: ListTile(
-                                  leading: const Icon(
+                                  leading: Icon(
                                     Icons.menu_book_rounded,
-                                    color: AppColors.emerald,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
                                   ),
                                   title: Text(book.title),
                                   subtitle: Text(
-                                    '${educationGrades[book.grade] ?? book.grade} · ${book.subject}',
+                                    '${educationGradeLabel(book.grade, english: english)}${book.subject.isEmpty ? '' : ' · ${book.subject}'}',
                                   ),
                                   onTap: () => _editBook(context, ref, book),
                                   trailing: IconButton(
@@ -249,6 +260,186 @@ class ProfilePage extends ConsumerWidget {
         ),
       );
 
+  Future<void> _pickFromCurriculum(
+    BuildContext context,
+    WidgetRef ref,
+    String initialGrade,
+    String initialSubject,
+  ) async {
+    final english = ref.read(languageProvider);
+    var selectedGrade = {
+      'elementary',
+      '7',
+      '8',
+      '9',
+      '10',
+      '11',
+      '12',
+    }.contains(initialGrade)
+        ? initialGrade
+        : '12';
+    var selectedTrack = inferTrackFromText(initialSubject);
+    final chosen = await showModalBottomSheet<CurriculumSubject>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheet) {
+          final isHighSchool = {'10', '11', '12'}.contains(selectedGrade);
+          final grouped = groupedCurriculumSubjects(
+            grade: selectedGrade,
+            track: selectedTrack,
+          );
+          final primary = Theme.of(sheetContext).colorScheme.primary;
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.78,
+            minChildSize: 0.5,
+            maxChildSize: 0.94,
+            builder: (_, scrollController) => ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              children: [
+                Text(
+                  english
+                      ? 'Iranian curriculum books'
+                      : 'انتخاب از برنامهٔ درسی ایران',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedGrade,
+                  decoration: InputDecoration(
+                    labelText: english ? 'Grade' : 'پایهٔ تحصیلی',
+                  ),
+                  items: const ['elementary', '7', '8', '9', '10', '11', '12']
+                      .map(
+                        (g) => DropdownMenuItem(
+                          value: g,
+                          child: Text(
+                            educationGradeLabel(g, english: english),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setSheet(() => selectedGrade = v);
+                  },
+                ),
+                if (isHighSchool) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      StudyTrack.tajrobi,
+                      StudyTrack.riyazi,
+                      StudyTrack.ensani,
+                      StudyTrack.fanni,
+                    ]
+                        .map(
+                          (track) => ChoiceChip(
+                            label: Text(trackLabel(track, english: english)),
+                            selected: selectedTrack == track,
+                            onSelected: (_) =>
+                                setSheet(() => selectedTrack = track),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Text(
+                  english ? 'Specialized subjects' : 'دروس تخصصی',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...grouped.specialized.map(
+                  (item) => Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.science_outlined, color: primary),
+                      title: Text(english ? item.titleEn : item.title),
+                      subtitle: Text(
+                        item.konkoorRelevant
+                            ? (english
+                                  ? 'Konkoor & Final Exam'
+                                  : 'مهم در کنکور و امتحان نهایی')
+                            : (english ? 'Specialized' : 'تخصصی'),
+                      ),
+                      trailing: const Icon(Icons.add_circle_outline),
+                      onTap: () => Navigator.pop(sheetContext, item),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  english ? 'General subjects' : 'دروس عمومی',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: AppColors.blue,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...grouped.general.map(
+                  (item) => Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.menu_book_outlined,
+                        color: AppColors.blue,
+                      ),
+                      title: Text(english ? item.titleEn : item.title),
+                      subtitle: Text(
+                        item.finalExamRelevant
+                            ? (english ? 'Final Exam' : 'امتحان نهایی')
+                            : (english ? 'General' : 'عمومی'),
+                      ),
+                      trailing: const Icon(Icons.add_circle_outline),
+                      onTap: () => Navigator.pop(sheetContext, item),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (chosen == null || !context.mounted) return;
+    final db = ref.read(databaseProvider);
+    await db
+        .into(db.books)
+        .insertOnConflictUpdate(
+          BooksCompanion.insert(
+            id: 'curriculum-${chosen.id}',
+            title: english ? chosen.titleEn : chosen.title,
+            grade: chosen.grade,
+            subject: Value(
+              english
+                  ? '${chosen.groupLabelEn}${chosen.track == StudyTrack.all ? '' : ' · ${trackLabel(chosen.track, english: true)}'}'
+                  : '${chosen.groupLabel}${chosen.track == StudyTrack.all ? '' : ' · ${trackLabel(chosen.track)}'}',
+            ),
+          ),
+        );
+    if (context.mounted) {
+      _toolNotice(
+        context,
+        english ? '${chosen.titleEn} added.' : '${chosen.title} اضافه شد.',
+      );
+    }
+  }
+
   Future<void> _editBook(
     BuildContext context,
     WidgetRef ref, [
@@ -269,70 +460,77 @@ class ProfilePage extends ConsumerWidget {
     final form = GlobalKey<FormState>();
     final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          english
-              ? (book == null ? 'New book' : 'Edit book')
-              : (book == null ? 'کتاب جدید' : 'ویرایش کتاب'),
-        ),
-        content: SingleChildScrollView(
-          child: Form(
-            key: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: title,
-                  maxLength: 100,
-                  decoration: InputDecoration(
-                    labelText: english ? 'Book title' : 'نام کتاب',
+      builder: (context) => _DialogControllers(
+        controllers: [title, subject],
+        child: AlertDialog(
+          title: Text(
+            english
+                ? (book == null ? 'New book' : 'Edit book')
+                : (book == null ? 'کتاب جدید' : 'ویرایش کتاب'),
+          ),
+          content: SingleChildScrollView(
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: title,
+                    maxLength: 100,
+                    decoration: InputDecoration(
+                      labelText: english ? 'Book title' : 'نام کتاب',
+                    ),
+                    validator: (v) => (v?.trim().isEmpty ?? true)
+                        ? (english ? 'Enter a title' : 'نام کتاب لازم است')
+                        : null,
                   ),
-                  validator: (v) => (v?.trim().isEmpty ?? true)
-                      ? (english ? 'Enter a title' : 'نام کتاب لازم است')
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: grade,
-                  items: educationGrades.entries
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(english ? e.key : e.value),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => grade = v!,
-                  decoration: InputDecoration(
-                    labelText: english ? 'Education level' : 'پایهٔ تحصیلی',
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: grade,
+                    items: educationGrades.entries
+                        .map(
+                          (e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(
+                              educationGradeLabel(e.key, english: english),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => grade = v!,
+                    decoration: InputDecoration(
+                      labelText: english ? 'Education level' : 'پایهٔ تحصیلی',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: subject,
-                  maxLength: 80,
-                  decoration: InputDecoration(
-                    labelText: english ? 'Subject' : 'درس',
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: subject,
+                    maxLength: 80,
+                    decoration: InputDecoration(
+                      labelText: english ? 'Subject' : 'درس',
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(english ? 'Cancel' : 'انصراف'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (form.currentState!.validate()) Navigator.pop(context, true);
+              },
+              child: Text(english ? 'Save' : 'ذخیره'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(english ? 'Cancel' : 'انصراف'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(context, true);
-            },
-            child: Text(english ? 'Save' : 'ذخیره'),
-          ),
-        ],
       ),
     );
+    final titleText = title.text.trim();
+    final subjectText = subject.text.trim();
     if (saved == true) {
       final db = ref.read(databaseProvider);
       await db
@@ -340,9 +538,9 @@ class ProfilePage extends ConsumerWidget {
           .insertOnConflictUpdate(
             BooksCompanion.insert(
               id: book?.id ?? const Uuid().v4(),
-              title: title.text.trim(),
+              title: titleText,
               grade: grade,
-              subject: Value(subject.text.trim()),
+              subject: Value(subjectText),
             ),
           );
     }

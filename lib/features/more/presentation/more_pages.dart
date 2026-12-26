@@ -17,23 +17,26 @@ class MoreGrid extends ConsumerWidget {
     ('studyRoom', 'اتاق مطالعه', 'فضای مطالعه و گفت‌وگو', Icons.groups_rounded),
     ('templates', 'الگوها', 'قالب کار', Icons.dashboard_customize_rounded),
     ('trash', 'سطل زباله', 'بازیابی آیتم‌ها', Icons.delete_sweep_rounded),
-    ('resources', 'منابع درسی', 'سایت‌های آموزشی', Icons.menu_book_rounded),
+    ('resources', 'منابع و دروس', 'برنامه درسی و سایت‌ها', Icons.menu_book_rounded),
     (
       'uniRanking',
       'شناخت دانشگاه‌ها',
       'فهرست و علاقه‌مندی‌ها',
       Icons.account_balance_rounded,
     ),
-    ('chat', 'چت با کنکوری‌ها', 'چت و گروه', Icons.forum_rounded),
+    ('chat', 'تالار گفت‌وگو', 'گروه‌ها و هم‌مسیرها', Icons.forum_rounded),
     ('focus', 'حالت تمرکز', 'تمرکز کامل', Icons.psychology_rounded),
     ('location', 'یادآور مکان', 'یادآوری مکان', Icons.location_on_rounded),
     ('smartAlarm', 'بیدار شو!', 'آلارم هوشمند', Icons.wb_sunny_rounded),
-    ('period', 'چرخه پریود', 'چرخه سلامت', Icons.spa_rounded),
+    ('period', 'چرخه سلامت', 'پایش چرخه شخصی', Icons.spa_rounded),
     ('profile', 'پروفایل', '', Icons.person_rounded),
   ];
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final english = ref.watch(languageProvider);
+    final primary = Theme.of(context).colorScheme.primary;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     const englishNames = [
       'Statistics dashboard',
       'Calendar',
@@ -43,9 +46,9 @@ class MoreGrid extends ConsumerWidget {
       'Study rooms',
       'Templates',
       'Trash',
-      'Study resources',
+      'Curriculum & resources',
       'University directory',
-      'Exam community',
+      'Discussion forum',
       'Focus mode',
       'Place reminders',
       'Smart alarm',
@@ -61,7 +64,7 @@ class MoreGrid extends ConsumerWidget {
       'Group study',
       'Task templates',
       'Restore deleted items',
-      'Learning websites',
+      'Iranian books & portals',
       'Directory and favorites',
       'Chat and groups',
       'Full focus',
@@ -70,94 +73,120 @@ class MoreGrid extends ConsumerWidget {
       'Cycle tracking',
       '',
     ];
+    final groups = <({String fa, String en, Color color, List<int> indices})>[
+      (
+        fa: 'مطالعه و برنامه‌ریزی',
+        en: 'Study & planning',
+        color: primary,
+        indices: const [0, 1, 2, 4, 6],
+      ),
+      (
+        fa: 'منابع و دانشگاه',
+        en: 'Curriculum & universities',
+        color: dark ? AppColors.blue : const Color(0xFF1D4ED8),
+        indices: const [8, 9],
+      ),
+      (
+        fa: 'همراهان و رقابت',
+        en: 'Community & league',
+        color: dark ? AppColors.purple : const Color(0xFF6D28D9),
+        indices: const [3, 5, 10],
+      ),
+      (
+        fa: 'ابزارهای هوشمند و شخصی',
+        en: 'Smart & personal tools',
+        color: dark ? AppColors.amber : const Color(0xFFB45309),
+        indices: const [11, 13, 12, 14, 15, 7],
+      ),
+    ];
     return PageFrame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             english ? 'All your tools, together' : 'همه ابزارها، یک‌جا',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 5),
           Text(
             english
                 ? 'Everything for a better day.'
                 : 'هر چیزی که برای ساختن یک روز بهتر لازم داری.',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
+            style: TextStyle(color: muted, fontSize: 12),
           ),
-          const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: items.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 9,
-              mainAxisSpacing: 9,
-              mainAxisExtent:
-                  146 + (MediaQuery.textScalerOf(context).scale(12) - 12) * 2.5,
-            ),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return InkWell(
-                onTap: () => onSelect(item.$1),
-                borderRadius: BorderRadius.circular(17),
-                child: Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: BorderRadius.circular(17),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.emerald.withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Icon(
-                          item.$4,
-                          color: AppColors.emerald,
-                          size: 20,
-                        ),
+          const SizedBox(height: 8),
+          for (final group in groups) ...[
+            SectionTitle(english ? group.en : group.fa),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: group.indices.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                crossAxisSpacing: 9,
+                mainAxisSpacing: 9,
+                mainAxisExtent:
+                    148 +
+                    (MediaQuery.textScalerOf(context).scale(12) - 12) * 2.5,
+              ),
+              itemBuilder: (context, pos) {
+                final index = group.indices[pos];
+                final item = items[index];
+                return InkWell(
+                  onTap: () => onSelect(item.$1),
+                  borderRadius: BorderRadius.circular(17),
+                  child: Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: Theme.of(context).dividerColor,
                       ),
-                      const Spacer(),
-                      Tooltip(
-                        message: english ? englishNames[index] : item.$2,
-                        child: Text(
-                          english ? englishNames[index] : item.$2,
-                          maxLines: 2,
-                          softWrap: true,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: group.color.withValues(alpha: .13),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Icon(item.$4, color: group.color, size: 20),
+                        ),
+                        const Spacer(),
+                        Tooltip(
+                          message: english ? englishNames[index] : item.$2,
+                          child: Text(
+                            english ? englishNames[index] : item.$2,
+                            maxLines: 2,
+                            softWrap: true,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
-                      ),
-                      if ((english ? englishDescriptions[index] : item.$3)
-                          .isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          english ? englishDescriptions[index] : item.$3,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 10,
+                        if ((english ? englishDescriptions[index] : item.$3)
+                            .isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            english ? englishDescriptions[index] : item.$3,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: muted, fontSize: 10),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -242,29 +271,7 @@ class DashboardPage extends ConsumerWidget {
             ];
             final now = DateTime.now();
             final today = DateTime(now.year, now.month, now.day);
-            final activeDays = history
-                .map(
-                  (item) => DateTime(
-                    item.startedAt.year,
-                    item.startedAt.month,
-                    item.startedAt.day,
-                  ),
-                )
-                .toSet();
-            for (final task in items) {
-              final date = task.completedAt;
-              if (task.completed && date != null) {
-                activeDays.add(DateTime(date.year, date.month, date.day));
-              }
-            }
-            var cursor = activeDays.contains(today)
-                ? today
-                : today.subtract(const Duration(days: 1));
-            var streak = 0;
-            while (activeDays.contains(cursor)) {
-              streak++;
-              cursor = cursor.subtract(const Duration(days: 1));
-            }
+            final streak = calculateActivityStreak(items, history, now);
             final days = List.generate(
               7,
               (i) => today.subtract(Duration(days: 6 - i)),
@@ -335,7 +342,7 @@ class DashboardPage extends ConsumerWidget {
                       label: english ? 'Completed tasks' : 'کار تکمیل‌شده',
                       value: faDigits(done),
                       icon: Icons.check_circle_outline,
-                      color: AppColors.emerald,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     const SizedBox(width: 8),
                     StatCard(
@@ -412,10 +419,12 @@ class DashboardPage extends ConsumerWidget {
                       ? (english
                             ? 'Save a study session to see this insight.'
                             : 'بعد از اولین جلسهٔ مطالعه نمایش داده می‌شود.')
+                      : english
+                      ? '${hours.first.toString().padLeft(2, '0')}:00 · ${peak[hours.first]!} min'
                       : '${faDigits(hours.first.toString().padLeft(2, '0'))}:۰۰ · ${faDigits(peak[hours.first]!)} دقیقه',
-                  color: AppColors.emerald,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
-                const SectionTitle('عادت‌های روزانه'),
+                SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
                 const _HabitsPanel(),
               ],
             );
@@ -436,6 +445,8 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
   Jalali month = Jalali.now(), selected = Jalali.now();
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
     final first = month.copy(day: 1).toDateTime(),
         offset = (first.weekday + 1) % 7,
         length = month.monthLength;
@@ -451,7 +462,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
               ),
               Expanded(
                 child: Text(
-                  formatJalali(month.toDateTime()),
+                  formatJalaliMonthYear(month),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
@@ -470,7 +481,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(17),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: Theme.of(context).dividerColor),
             ),
             child: Column(
               children: [
@@ -480,8 +491,10 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                       .map(
                         (value) => Text(
                           value,
-                          style: const TextStyle(
-                            color: AppColors.muted,
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                             fontSize: 11,
                           ),
                         ),
@@ -509,14 +522,14 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                       child: Container(
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: active ? AppColors.emerald : null,
+                          color: active ? primary : null,
                           shape: BoxShape.circle,
                         ),
                         child: Text(
                           faDigits(day),
                           style: TextStyle(
                             color: active
-                                ? const Color(0xFF041B12)
+                                ? onPrimary
                                 : Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
@@ -563,15 +576,14 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                                   subtitle: task.completed
                                       ? 'تکمیل‌شده'
                                       : formatClock(task.dueAt!),
-                                  color: AppColors.emerald,
+                                  color: primary,
                                 ),
                               )
                               .toList(),
                         );
                 },
                 error: (error, _) => Text('$error'),
-                loading: () =>
-                    const LinearProgressIndicator(color: AppColors.emerald),
+                loading: () => LinearProgressIndicator(color: primary),
               ),
         ],
       ),
@@ -638,10 +650,6 @@ class ProjectsPage extends ConsumerWidget {
             onPressed: () => _add(context, ref),
             icon: const Icon(Icons.add),
             label: const Text('پروژه جدید'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.emerald,
-              foregroundColor: const Color(0xFF041B12),
-            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -669,8 +677,9 @@ class ProjectsPage extends ConsumerWidget {
                           .toList(),
                     ),
               error: (error, _) => Text('$error'),
-              loading: () =>
-                  const CircularProgressIndicator(color: AppColors.emerald),
+              loading: () => CircularProgressIndicator(
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
       ],
     ),
@@ -679,34 +688,40 @@ class ProjectsPage extends ConsumerWidget {
     final name = TextEditingController(), description = TextEditingController();
     final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('پروژه جدید'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'نام پروژه'),
+      builder: (context) => _DialogControllers(
+        controllers: [name, description],
+        child: AlertDialog(
+          title: const Text('پروژه جدید'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'نام پروژه'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: description,
+                decoration: const InputDecoration(labelText: 'توضیحات'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('انصراف'),
             ),
-            TextField(
-              controller: description,
-              decoration: const InputDecoration(labelText: 'توضیحات'),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, name.text.trim().isNotEmpty),
+              child: const Text('ذخیره'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('بی‌خیال'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, name.text.trim().isNotEmpty),
-            child: const Text('ذخیره'),
-          ),
-        ],
       ),
     );
+    final nameText = name.text.trim();
+    final descriptionText = description.text.trim();
     if (saved == true) {
       final db = ref.read(databaseProvider);
       await db
@@ -714,8 +729,8 @@ class ProjectsPage extends ConsumerWidget {
           .insert(
             ProjectsCompanion.insert(
               id: const Uuid().v4(),
-              name: name.text.trim(),
-              description: Value(description.text.trim()),
+              name: nameText,
+              description: Value(descriptionText),
             ),
           );
     }
@@ -879,11 +894,14 @@ class _ProjectTile extends StatelessWidget {
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: AppColors.border),
+      border: Border.all(color: Theme.of(context).dividerColor),
     ),
     child: Row(
       children: [
-        const Icon(Icons.folder_copy_rounded, color: AppColors.emerald),
+        Icon(
+          Icons.folder_copy_rounded,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -926,10 +944,10 @@ class AlarmsPage extends ConsumerStatefulWidget {
 }
 
 class _AlarmsPageState extends ConsumerState<AlarmsPage> {
+  static final Set<String> _handledInSession = <String>{};
   Timer? _alarmTimer;
   Timer? _challengeSoundLoop, _challengePlaybackCheck, _challengeCooldownTicker;
   bool _prompting = false, _checking = false;
-  final Set<String> _handled = {};
   @override
   void initState() {
     super.initState();
@@ -960,13 +978,14 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
           .read(alarmsProvider)
           .maybeWhen(data: (rows) => rows, orElse: () => const <Alarm>[]);
       for (final alarm in rows) {
-        final dayKey = '${alarm.id}:${now.year}-${now.month}-${now.day}';
+        final minuteKey =
+            '${alarm.id}:${now.year}-${now.month}-${now.day}:${alarm.hour}:${alarm.minute}';
         if (alarm.id == pending ||
             (alarm.enabled &&
                 (alarm.hour == now.hour &&
                     alarm.minute == now.minute &&
-                    !_handled.contains(dayKey)))) {
-          _handled.add(dayKey);
+                    !_handledInSession.contains(minuteKey)))) {
+          _handledInSession.add(minuteKey);
           await _challenge(alarm);
           break;
         }
@@ -1020,6 +1039,7 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
       await (db.update(db.alarms)..where((r) => r.id.equals(alarm.id))).write(
         AlarmsCompanion(enabled: Value(enabled)),
       );
+      _handledInSession.removeWhere((k) => k.startsWith('${alarm.id}:'));
     } catch (_) {
       if (mounted) {
         _toolNotice(
@@ -1045,8 +1065,10 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
     final formKey = GlobalKey<FormState>();
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
+      builder: (ctx) => _DialogControllers(
+        controllers: [label],
+        child: StatefulBuilder(
+          builder: (ctx, update) => AlertDialog(
           title: const Text('آلارم جدید'),
           content: SingleChildScrollView(
             child: Form(
@@ -1105,23 +1127,23 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
               ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('انصراف'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
-              },
-              child: const Text('ذخیره'),
-            ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('انصراف'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
+                },
+                child: const Text('ذخیره'),
+              ),
+            ],
+          ),
         ),
       ),
     );
     final title = label.text.trim();
-    Future<void>.delayed(const Duration(milliseconds: 350), label.dispose);
     if (saved != true || !mounted) return;
     final id = const Uuid().v4();
     var inserted = false;
@@ -1259,10 +1281,12 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
       solved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, update) {
-            updateDialog = update;
-            return PopScope(
+        builder: (ctx) => _DialogControllers(
+          controllers: [input],
+          child: StatefulBuilder(
+            builder: (ctx, update) {
+              updateDialog = update;
+              return PopScope(
               canPop: false,
               child: AlertDialog(
                 title: Text(test ? 'آزمایش چالش بیداری' : 'وقت بیدار شدن است!'),
@@ -1382,10 +1406,11 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                     key: const Key('alarm-answer-submit'),
                     child: const Text('بررسی پاسخ'),
                   ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       );
     } finally {
@@ -1393,7 +1418,6 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
       soundLoop?.cancel();
       playbackCheck?.cancel();
       cooldownTicker.cancel();
-      Future<void>.delayed(const Duration(milliseconds: 350), input.dispose);
       _prompting = false;
     }
     if (solved == true) {
@@ -1594,7 +1618,11 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PageFrame(
+  Widget build(BuildContext context) {
+    ref.listen<AsyncValue<List<Alarm>>>(alarmsProvider, (_, next) {
+      if (next.hasValue) Future.microtask(_checkAlarms);
+    });
+    return PageFrame(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1734,6 +1762,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                                     return;
                                   }
                                   await PlatformServices.cancelAlarm(alarm.id);
+                                  _handledInSession.removeWhere(
+                                    (k) => k.startsWith('${alarm.id}:'),
+                                  );
                                   final db = ref.read(databaseProvider);
                                   await (db.delete(
                                     db.alarms,
@@ -1757,12 +1788,13 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
           icon: Icons.info_outline,
           title: 'مجوزهای آلارم',
           subtitle:
-              'در اندروید، مجوز اعلان و آلارم دقیق را فعال کن. روی وب، زنگ فقط هنگام باز بودن برنامه بررسی می‌شود. محدودیت باتری یا توقف اجباری سیستم ممکن است بر اجرای پس‌زمینه اثر بگذارد.',
+              'در اندروید، مجوز اعلان، آلارم دقیق و نمایش تمام‌صفحه را فعال کن. محدودیت باتری یا توقف اجباری سیستم ممکن است بر اجرای پس‌زمینه اثر بگذارد.',
           color: AppColors.blue,
         ),
       ],
     ),
   );
+  }
 }
 
 List<Map<String, dynamic>> _toolRecords(
@@ -1813,7 +1845,7 @@ class _ToolPanel extends StatelessWidget {
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(17),
-      border: Border.all(color: AppColors.border),
+      border: Border.all(color: Theme.of(context).dividerColor),
     ),
     child: child,
   );
@@ -1870,6 +1902,7 @@ Future<Map<String, String>?> _toolForm(
   Set<String> optional = const {'description', 'notes'},
   Set<String> multiline = const {'description', 'notes', 'tasks'},
   String submit = 'ذخیره',
+  bool english = false,
 }) async {
   final controllers = {
     for (final field in fields)
@@ -1878,87 +1911,89 @@ Future<Map<String, String>?> _toolForm(
   final key = GlobalKey<FormState>();
   final saved = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Form(
-            key: key,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: fields
-                  .map(
-                    (field) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: TextFormField(
-                        key: Key('tool-field-${field.$1}'),
-                        controller: controllers[field.$1],
-                        minLines: multiline.contains(field.$1) ? 3 : 1,
-                        maxLines: multiline.contains(field.$1) ? 6 : 1,
-                        maxLength: field.$1 == 'tasks' ? 5000 : 1000,
-                        decoration: InputDecoration(
-                          labelText: field.$2,
-                          counterText: '',
+    builder: (dialogContext) => _DialogControllers(
+      controllers: controllers.values.toList(),
+      child: AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Form(
+              key: key,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: fields
+                    .map(
+                      (field) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: TextFormField(
+                          key: Key('tool-field-${field.$1}'),
+                          controller: controllers[field.$1],
+                          minLines: multiline.contains(field.$1) ? 3 : 1,
+                          maxLines: multiline.contains(field.$1) ? 6 : 1,
+                          maxLength: field.$1 == 'tasks' ? 5000 : 1000,
+                          decoration: InputDecoration(
+                            labelText: field.$2,
+                            counterText: '',
+                          ),
+                          validator: (value) =>
+                              !optional.contains(field.$1) &&
+                                  (value == null || value.trim().isEmpty)
+                              ? (english
+                                    ? 'Please fill this field.'
+                                    : 'این قسمت را کامل کن.')
+                              : null,
                         ),
-                        validator: (value) =>
-                            !optional.contains(field.$1) &&
-                                (value == null || value.trim().isEmpty)
-                            ? 'این قسمت را کامل کن.'
-                            : null,
                       ),
-                    ),
-                  )
-                  .toList(),
+                    )
+                    .toList(),
+              ),
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(english ? 'Cancel' : 'انصراف'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (key.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            key: const Key('tool-save'),
+            child: Text(submit),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('انصراف'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (key.currentState!.validate()) {
-              Navigator.pop(dialogContext, true);
-            }
-          },
-          key: const Key('tool-save'),
-          child: Text(submit),
-        ),
-      ],
     ),
   );
-  final result = saved == true
+  return saved == true
       ? controllers.map(
           (key, controller) => MapEntry(key, controller.text.trim()),
         )
       : null;
-  // The dialog owns fields until its closing animation completes.
-  Future<void>.delayed(const Duration(milliseconds: 350), () {
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-  });
-  return result;
 }
 
-Future<bool> _toolConfirm(BuildContext context, String message) async =>
+Future<bool> _toolConfirm(
+  BuildContext context,
+  String message, {
+  bool english = false,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('آیا مطمئنی؟'),
+        title: Text(english ? 'Are you sure?' : 'آیا مطمئنی؟'),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('انصراف'),
+            child: Text(english ? 'Cancel' : 'انصراف'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('تأیید'),
+            child: Text(english ? 'Confirm' : 'تأیید'),
           ),
         ],
       ),
@@ -1971,8 +2006,8 @@ void _toolNotice(BuildContext context, String message) => ScaffoldMessenger.of(
 
 Future<void> _toolOpenUrl(BuildContext context, String address) async {
   final uri = Uri.tryParse(address);
-  if (uri == null || !{'http', 'https'}.contains(uri.scheme)) {
-    _toolNotice(context, 'نشانی معتبر نیست.');
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+    _toolNotice(context, 'فقط نشانی‌های امن (https://) مجاز هستند.');
     return;
   }
   try {
@@ -2135,9 +2170,9 @@ class TemplatesPage extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.dashboard_customize_outlined,
-                          color: AppColors.emerald,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -2174,10 +2209,10 @@ class TemplatesPage extends ConsumerWidget {
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.check_circle_outline,
                                   size: 15,
-                                  color: AppColors.emerald,
+                                  color: Theme.of(context).colorScheme.primary,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -2272,7 +2307,7 @@ class LeaguePage extends ConsumerWidget {
                     label: 'دقیقه مطالعه',
                     value: faDigits(minutes),
                     icon: Icons.schedule,
-                    color: AppColors.emerald,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),
@@ -2341,7 +2376,7 @@ class LeaguePage extends ConsumerWidget {
                         title: s.subject,
                         subtitle:
                             '${faDigits(s.durationMinutes)} دقیقه · ${formatJalali(s.startedAt)}',
-                        color: AppColors.emerald,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
             ],
@@ -2407,11 +2442,11 @@ class StudyRoomsPage extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             if (rows.isEmpty)
-              const InfoTile(
+              InfoTile(
                 icon: Icons.groups_outlined,
                 title: 'اولین اتاقت را بساز',
                 subtitle: 'اتاق‌ها پس از بستن برنامه هم نگه داشته می‌شوند.',
-                color: AppColors.emerald,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ...rows.map(
               (row) => _ToolPanel(
@@ -2566,9 +2601,9 @@ class _LocalChatPageState extends ConsumerState<LocalChatPage> {
                     ]);
                     if (mounted) setState(() => _group = result['name']!);
                   },
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.group_add_outlined,
-                    color: AppColors.emerald,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
               ],
@@ -2647,480 +2682,156 @@ class _LocalChatPageState extends ConsumerState<LocalChatPage> {
 
 const _resourceCatalog = <Map<String, dynamic>>[
   {
-    "id": "maz",
-    "name": "مآز",
-    "url": "https://www.maz.ir",
-    "description":
-        "پلتفرم آموزش ویدئویی با هزاران دوره آموزشی در زمینه‌های مختلف تحصیلی، کنکور و دانشگاهی. ویدئوهای باکیفیت از بهترین اساتید.",
-    "category": "video",
+    'id': 'my_medu',
+    'name': 'پنجره واحد آموزش و پرورش (my.medu)',
+    'url': 'https://my.medu.ir',
+    'description':
+        'درگاه رسمی وزارت آموزش و پرورش برای دسترسی دانش‌آموزان به کتاب‌های درسی، کارنامه و سوابق تحصیلی.',
+    'category': 'official',
   },
   {
-    "id": "ala",
-    "name": "آلاء",
-    "url": "https://alaatv.com",
-    "description":
-        "پلتفرم آموزشی آلاء با ویدئوهای آموزشی رایگان و پولی برای مقاطع مختلف تحصیلی. یکی از قدیمی‌ترین سایت‌های آموزش ویدئویی.",
-    "category": "video",
+    'id': 'roshd',
+    'name': 'شبکه ملی مدارس رشد',
+    'url': 'https://www.roshd.ir',
+    'description':
+        'پایگاه رسمی آموزش و پرورش با محتوای آموزشی، کتاب‌های درسی و راهنمای معلمان و دانش‌آموزان.',
+    'category': 'official',
   },
   {
-    "id": "mktb",
-    "name": "مکتب‌خونه",
-    "url": "https://www.maktabkhooneh.org",
-    "description":
-        "پلتفرم آموزش آنلاین با دوره‌های دانشگاهی و تخصصی. همکاری با دانشگاه‌های معتبر ایران و ارائه دوره‌های رایگان و پولی.",
-    "category": "video",
+    'id': 'sanjesh',
+    'name': 'سازمان سنجش آموزش کشور',
+    'url': 'https://www.sanjesh.org',
+    'description':
+        'مرجع رسمی ثبت‌نام، دفترچه‌های راهنما، کلید سؤالات و اعلام نتایج آزمون سراسری کنکور.',
+    'category': 'official',
   },
   {
-    "id": "frd",
-    "name": "فرادرس",
-    "url": "https://faradars.org",
-    "description":
-        "بزرگترین پلتفرم آموزش ویدئویی ایران با هزاران دوره در زمینه‌های مختلف از برنامه‌نویسی و طراحی تا کنکور و زبان.",
-    "category": "video",
+    'id': 'shad',
+    'name': 'شبکه آموزشی دانش‌آموز (شاد)',
+    'url': 'https://shad.ir',
+    'description':
+        'بستر رسمی آموزش برخط و محتوای درسی مدارس ایران برای تمام مقاطع تحصیلی.',
+    'category': 'official',
   },
   {
-    "id": "ostad",
-    "name": "استادبانک",
-    "url": "https://ostadbank.com",
-    "description":
-        "پلتفرم آموزشی ویدئویی با دوره‌های کنکور و دبیرستان. امکان مشاهده اولین جلسه هر دوره به صورت رایگان.",
-    "category": "video",
+    'id': 'alaatv',
+    'name': 'آلاء',
+    'url': 'https://alaatv.com',
+    'description':
+        'آموزش رایگان ویدئویی دروس عمومی و تخصصی متوسطه دوم و کنکور با جزوات و آزمون‌های دوره‌ای.',
+    'category': 'video',
   },
   {
-    "id": "aparat",
-    "name": "آپارات",
-    "url": "https://www.aparat.com",
-    "description":
-        "بزرگترین سایت اشتراک ویدئو ایران با هزاران ویدئوی آموزشی در تمامی موضوعات. کانال‌های آموزشی اساتید معروف.",
-    "category": "video",
+    'id': 'maktabkhooneh',
+    'name': 'مکتب‌خونه',
+    'url': 'https://maktabkhooneh.org',
+    'description':
+        'دوره‌های ویدئویی دانشگاهی، علوم پایه، مهندسی و مهارت‌های تخصصی با همکاری استادان دانشگاه‌های ایران.',
+    'category': 'video',
   },
   {
-    "id": "filimo",
-    "name": "فیلیمو",
-    "url": "https://www.filimo.com",
-    "description":
-        "پلتفرم استریم ویدئو ایران با بخش آموزشی گسترده. شامل دوره‌های آموزشی، مستند و فیلم‌های آموزشی.",
-    "category": "video",
+    'id': 'faradars',
+    'name': 'فرادرس',
+    'url': 'https://faradars.org',
+    'description':
+        'مجموعهٔ آموزش‌های ویدئویی در حوزه‌های درسی، دانشگاهی، برنامه‌نویسی، زبان و مهارت‌های علمی.',
+    'category': 'video',
   },
   {
-    "id": "fidibo",
-    "name": "فیدیبو",
-    "url": "https://www.fidibo.com",
-    "description":
-        "پلتفرم کتابخوان و آموزشی با صوت کتاب، کتاب الکترونیک و دوره‌های آموزشی در موضوعات مختلف.",
-    "category": "video",
+    'id': 'aparat',
+    'name': 'آپارات (بخش آموزشی)',
+    'url': 'https://www.aparat.com',
+    'description':
+        'پلتفرم اشتراک ویدئو با کانال‌های آموزشی دبیران و اساتید دروس عمومی و تخصصی.',
+    'category': 'video',
   },
   {
-    "id": "kanoon",
-    "name": "موسسه ثبت",
-    "url": "https://www.kanoon.ir",
-    "description":
-        "سایت موسسه آموزشی ثبت با ویدئوهای آموزشی، آزمون‌های آزمایشی و منابع کنکور برای تمامی پایه‌ها.",
-    "category": "video",
+    'id': 'kanoon',
+    'name': 'کانون فرهنگی آموزش (قلم‌چی)',
+    'url': 'https://www.kanoon.ir',
+    'description':
+        'برنامهٔ راهبردی، تحلیل آزمون‌های آزمایشی، کارنامه و نمونه سؤالات امتحانی و کنکوری.',
+    'category': 'practice',
   },
   {
-    "id": "sebtar",
-    "name": "سیب ترش",
-    "url": "https://www.sebtar.com",
-    "description":
-        "سامانه آموزش ویدئویی سیب ترش با دوره‌های تخصصی کنکور و دبیرستان. ویدئوهای تدریس اساتید برتر به صورت فصل به فصل.",
-    "category": "video",
+    'id': 'biomaze',
+    'name': 'مؤسسه آموزشی ماز',
+    'url': 'https://biomaze.ir',
+    'description':
+        'کلاس‌های آنلاین و آزمون‌های آزمایشی کنکور و نهایی در رشته‌های تجربی، ریاضی و انسانی.',
+    'category': 'practice',
   },
   {
-    "id": "darsnameh",
-    "name": "درس‌نامه",
-    "url": "https://www.darsnameh.com",
-    "description":
-        "پلتفرم آموزش آنلاین با ویدئوهای آموزشی درسی برای پایه‌های مختلف. مناسب دانش‌آموزان ابتدایی تا دبیرستان.",
-    "category": "video",
+    'id': 'sibetorsh',
+    'name': 'سیب‌ترش',
+    'url': 'https://sibetorsh.ir',
+    'description':
+        'منابع مشاوره‌ای، آزمون و جمع‌بندی دروس تخصصی و عمومی ویژهٔ داوطلبان کنکور.',
+    'category': 'practice',
   },
   {
-    "id": "takbook",
-    "name": "تک‌بوک",
-    "url": "https://www.takbook.com",
-    "description":
-        "سایت آموزشی با ویدئوهای آموزشی، کتاب الکترونیک و منابع درسی برای کنکور و دبیرستان.",
-    "category": "video",
+    'id': 'kheilisabz',
+    'name': 'خیلی سبز',
+    'url': 'https://kheilisabz.com',
+    'description':
+        'منابع کمک‌آموزشی، کتاب‌های تست و امتحانی و آزمون‌های آنلاین برای مقاطع مختلف.',
+    'category': 'practice',
   },
   {
-    "id": "magerta",
-    "name": "ماگرتا",
-    "url": "https://magerta.ir",
-    "description":
-        "مرجع کامل پاسخنامه کتاب‌های درسی ایران. جواب تمامی کتاب‌های مدرسه از ابتدایی تا پیش‌دانشگاهی با توضیح کامل.",
-    "category": "answer",
+    'id': 'gaj',
+    'name': 'گاج',
+    'url': 'https://www.gaj.ir',
+    'description':
+        'منابع کمک‌درسی، کتاب‌های کار و آزمون‌های جامع برای دبستان تا کنکور.',
+    'category': 'practice',
   },
   {
-    "id": "gama",
-    "name": "گاما",
-    "url": "https://gama.ir",
-    "description":
-        "پلتفرم آموزشی با پاسخنامه کتاب‌های درسی، ویدئوهای آموزشی و آزمون آنلاین. مرجع کامل دانش‌آموزان ایرانی.",
-    "category": "answer",
+    'id': 'quera',
+    'name': 'کوئرا (Quera)',
+    'url': 'https://quera.org',
+    'description':
+        'بانک تمرین‌های الگوریتم، المپیاد کامپیوتر و آموزش تعاملی برنامه‌نویسی به زبان فارسی.',
+    'category': 'practice',
   },
   {
-    "id": "padars",
-    "name": "پادرس",
-    "url": "https://padars.com",
-    "description":
-        "سامانه پاسخنامه کتاب‌های درسی با جواب‌نویسی مرحله به مرحله. مناسب دانش‌آموزان مقاطع متوسطه و ثانویه.",
-    "category": "answer",
+    'id': 'gama',
+    'name': 'گاما',
+    'url': 'https://gama.ir',
+    'description':
+        'بانک نمونه سؤالات امتحانات نهایی و کلاسی، جزوات و گام‌به‌گام دروس مدارس ایران.',
+    'category': 'answer',
   },
   {
-    "id": "gam_ir",
-    "name": "گام‌آموز",
-    "url": "https://www.gam.ir",
-    "description":
-        "سایت آموزشی با پاسخنامه و حل تمرین کتاب‌های درسی، ویدئوهای آموزشی و آزمون آنلاین.",
-    "category": "answer",
+    'id': 'padars',
+    'name': 'پادرس',
+    'url': 'https://padars.com',
+    'description':
+        'گام‌به‌گام و پاسخ تمرین‌های کتاب‌های درسی مقاطع ابتدایی تا دوازدهم.',
+    'category': 'answer',
   },
   {
-    "id": "kelidestan",
-    "name": "کلیدستان",
-    "url": "https://www.kelidestan.com",
-    "description":
-        "سایت آموزشی با پاسخنامه کتاب‌های درسی، جزوات آموزشی و منابع کنکور برای تمامی پایه‌ها.",
-    "category": "answer",
+    'id': 'magerta',
+    'name': 'ماگرتا',
+    'url': 'https://magerta.ir',
+    'description':
+        'مرجع پاسخ فعالیت‌ها و تمرین‌های کتاب‌های درسی مدارس ایران.',
+    'category': 'answer',
   },
   {
-    "id": "khakdansh",
-    "name": "خاک‌دانش",
-    "url": "https://khakdansh.ir",
-    "description":
-        "سایت آموزشی با پاسخنامه و حل تمرین کتاب‌های درسی. مناسب برای تمرین و مرور دروس مختلف.",
-    "category": "answer",
+    'id': 'fidibo',
+    'name': 'فیدیبو',
+    'url': 'https://fidibo.com',
+    'description':
+        'کتاب‌خوان الکترونیک و صوتی برای مطالعهٔ کتاب‌های علمی، ادبی و کمک‌آموزشی.',
+    'category': 'other',
   },
   {
-    "id": "didbook",
-    "name": "دیدبوک",
-    "url": "https://www.didbook.ir",
-    "description":
-        "پلتفرم آموزشی با پاسخنامه کتاب‌های درسی، ویدئوهای آموزشی و منابع کنکور برای دانش‌آموزان.",
-    "category": "answer",
-  },
-  {
-    "id": "daneshjooyar",
-    "name": "دانشجویار",
-    "url": "https://www.daneshjooyar.ir",
-    "description":
-        "سایت آموزشی با پاسخنامه کتاب‌های درسی دانشگاهی و دبیرستانی، جزوات و منابع آموزشی.",
-    "category": "answer",
-  },
-  {
-    "id": "talkisho",
-    "name": "تالکیشو",
-    "url": "https://www.talkisho.com",
-    "description":
-        "سایت آموزشی با پاسخنامه کتاب‌های درسی و منابع کنکور. مناسب برای دانش‌آموزان دبیرستانی.",
-    "category": "answer",
-  },
-  {
-    "id": "persianv",
-    "name": "پرشین‌وی",
-    "url": "https://www.persianv.com",
-    "description":
-        "پلتفرم آموزشی با پاسخنامه کتاب‌های درسی، ویدئوهای آموزشی و منابع کنکور.",
-    "category": "answer",
-  },
-  {
-    "id": "sanjesh",
-    "name": "سازمان سنجش",
-    "url": "https://www.sanjesh.org",
-    "description":
-        "سایت رسمی سازمان سنجش برای ثبت‌نام و نتایج آزمون‌های سراسری کنکور و سایر آزمون‌های ملی.",
-    "category": "practice",
-  },
-  {
-    "id": "mehrin",
-    "name": "مهرین",
-    "url": "https://mehrin.com",
-    "description":
-        "پلتفرم آزمون آنلاین با آزمون‌های آزمایشی کنکور، بررسی نقاط ضعف و نقاط قوی، و گزارش تحلیلی کامل.",
-    "category": "practice",
-  },
-  {
-    "id": "mirath",
-    "name": "میراث",
-    "url": "https://mirath.ir",
-    "description":
-        "سایت آزمون‌های آزمایشی آنلاین با تحلیل عملکرد و رتبه‌بندی. مناسب برای آمادگی کنکور.",
-    "category": "practice",
-  },
-  {
-    "id": "konkur1",
-    "name": "کنکور",
-    "url": "https://www.konkur.ir",
-    "description":
-        "سایت تخصصی کنکور با آزمون‌های آزمایشی، منابع آموزشی و مشاوره تحصیلی برای داوطلبان.",
-    "category": "practice",
-  },
-  {
-    "id": "kelaskonkur",
-    "name": "کلاس کنکور",
-    "url": "https://www.kelaskonkur.ir",
-    "description":
-        "پلتفرم آموزشی و آزمون آنلاین مخصوص کنکور با آزمون‌های آزمایشی و تحلیل رتبه.",
-    "category": "practice",
-  },
-  {
-    "id": "masterkonkur",
-    "name": "مستر کنکور",
-    "url": "https://www.masterkonkur.ir",
-    "description":
-        "سایت آزمون‌های آزمایشی کنکور با رتبه‌بندی، تحلیل عملکرد و منابع آموزشی.",
-    "category": "practice",
-  },
-  {
-    "id": "sana",
-    "name": "سامانه سنا",
-    "url": "https://www.sana.ir",
-    "description":
-        "سامانه آموزشی و آزمون آنلاین با آزمون‌های آزمایشی و منابع آموزشی برای کنکور.",
-    "category": "practice",
-  },
-  {
-    "id": "roshd",
-    "name": "پایگاه آموزشی رشد",
-    "url": "https://www.roshd.ir",
-    "description":
-        "پایگاه رسمی آموزش و پرورش با منابع آموزشی، ویدئوهای درسی و مطالب کمک‌آموزشی برای تمامی مقاطع.",
-    "category": "other",
-  },
-  {
-    "id": "medu",
-    "name": "وزارت آموزش و پرورش",
-    "url": "https://medu.ir",
-    "description":
-        "سایت رسمی وزارت آموزش و پرورش با اطلاعیه‌ها، منابع آموزشی و سامانه‌های مرتبط.",
-    "category": "other",
-  },
-  {
-    "id": "sharif",
-    "name": "دانشگاه شریف",
-    "url": "https://www.sharif.edu",
-    "description":
-        "سایت رسمی دانشگاه شریف با منابع آموزشی، اخبار و رویدادهای علمی. مناسب برای دانشجویان و داوطلبان کنکور.",
-    "category": "other",
-  },
-  {
-    "id": "schools_medu",
-    "name": "سامانه مدارس",
-    "url": "https://schools.medu.ir",
-    "description":
-        "سامانه مدارس وزارت آموزش و پرورش برای ثبت‌نام، نمرات و اطلاع‌رسانی‌های مدارس.",
-    "category": "other",
-  },
-  {
-    "id": "mehrnews",
-    "name": "خبرگزاری مهر",
-    "url": "https://www.mehrnews.com",
-    "description":
-        "خبرگزاری مهر با بخش آموزشی، اخبار کنکور، دانشگاه‌ها و تحلیل‌های آموزشی.",
-    "category": "other",
-  },
-  {
-    "id": "amuzesh",
-    "name": "پایگاه آموزش",
-    "url": "https://www.amuzesh.ir",
-    "description":
-        "پایگاه آموزشی با منابع آموزشی، ویدئوهای درسی و مطالب کمک‌آموزشی برای دانش‌آموزان.",
-    "category": "other",
-  },
-  {
-    "id": "dars_ir",
-    "name": "درس",
-    "url": "https://www.dars.ir",
-    "description":
-        "سایت آموزشی با ویدئوهای درسی، آزمون آنلاین و منابع آموزشی برای تمامی مقاطع.",
-    "category": "other",
-  },
-  {
-    "id": "encyclopedia",
-    "name": "دانشنامه",
-    "url": "https://www.encyclopedia.ir",
-    "description":
-        "دانشنامه آنلاین ایرانی با مقالات آموزشی در زمینه‌های مختلف علمی، ادبی و تاریخی.",
-    "category": "other",
-  },
-  {
-    "id": "khaandani",
-    "name": "خواندنی‌ها",
-    "url": "https://www.khaandani.ir",
-    "description":
-        "سایت مطالب خواندنی و آموزشی با مقالات متنوع در زمینه‌های علمی، تاریخی و فرهنگی.",
-    "category": "other",
-  },
-  {
-    "id": "irantracks",
-    "name": "ایران‌تراکس",
-    "url": "https://www.irantracks.com",
-    "description":
-        "سایت آموزشی و دانلود منابع درسی، جزوات و ویدئوهای آموزشی برای کنکور و دبیرستان.",
-    "category": "other",
-  },
-  {
-    "id": "talar",
-    "name": "تالار",
-    "url": "https://www.talar.id",
-    "description":
-        "پلتفرم آموزشی و اجتماعی با ویدئوهای آموزشی، وبینار و دوره‌های تخصصی.",
-    "category": "other",
-  },
-  {
-    "id": "ghadeedeasr",
-    "name": "قضای عصر",
-    "url": "https://www.ghadeedeasr.ir",
-    "description":
-        "سایت آموزشی و فرهنگی با مقالات، ویدئوهای آموزشی و منابع درسی.",
-    "category": "other",
-  },
-  {
-    "id": "ut",
-    "name": "دانشگاه تهران",
-    "url": "https://www.ut.ac.ir",
-    "description":
-        "قدیمی‌ترین و معتبرترین دانشگاه ایران. دانشگاه مادر کشور با رتبه اول در بسیاری از رشته‌ها.",
-    "category": "other",
-  },
-  {
-    "id": "sharif_uni",
-    "name": "دانشگاه شریف",
-    "url": "https://www.sharif.edu",
-    "description":
-        "برترین دانشگاه مهندسی ایران. معتبرترین مدرک مهندسی و علوم پایه.",
-    "category": "other",
-  },
-  {
-    "id": "aut",
-    "name": "دانشگاه امیرکبیر",
-    "url": "https://www.aut.ac.ir",
-    "description":
-        "دانشگاه تکنولوژی امیرکبیر - یکی از معتبرترین دانشگاه‌های مهندسی تهران.",
-    "category": "other",
-  },
-  {
-    "id": "sku",
-    "name": "دانشگاه شهید بهشتی",
-    "url": "https://www.sbu.ac.ir",
-    "description":
-        "دانشگاه شهید بهشتی - معتبر در رشته‌های علوم انسانی، حقوق و مدیریت.",
-    "category": "other",
-  },
-  {
-    "id": "ferdowsi",
-    "name": "دانشگاه فردوسی مشهد",
-    "url": "https://www.ferdowsi.um.ac.ir",
-    "description":
-        "یکی از بزرگترین و معتبرترین دانشگاه‌های ایران. برتر در منطقه شرق کشور.",
-    "category": "other",
-  },
-  {
-    "id": "tabrizu",
-    "name": "دانشگاه تبریز",
-    "url": "https://www.tabrizu.ac.ir",
-    "description":
-        "قدیمی‌ترین دانشگاه منطقه شمال غرب. معتبر در رشته‌های مختلف.",
-    "category": "other",
-  },
-  {
-    "id": "iust",
-    "name": "دانشگاه علم و صنعت",
-    "url": "https://www.iust.ac.ir",
-    "description": "دانشگاه علم و صنعت ایران - تخصصی در مهندسی و فناوری.",
-    "category": "other",
-  },
-  {
-    "id": "khuisf",
-    "name": "دانشگاه خوارزمی",
-    "url": "https://www.khuisf.ac.ir",
-    "description": "دانشگاه خوارزمی - معتبر در علوم تربیتی و روان‌شناسی.",
-    "category": "other",
-  },
-  {
-    "id": "umz",
-    "name": "دانشگاه مازندران",
-    "url": "https://www.umz.ac.ir",
-    "description": "دانشگاه مازندران - بزرگترین دانشگاه شمال کشور.",
-    "category": "other",
-  },
-  {
-    "id": "guilan",
-    "name": "دانشگاه گیلان",
-    "url": "https://www.guilan.ac.ir",
-    "description": "دانشگاه گیلان - معتبر در منطقه شمال.",
-    "category": "other",
-  },
-  {
-    "id": "um",
-    "name": "دانشگاه اصفهان",
-    "url": "https://www.ui.ac.ir",
-    "description":
-        "دانشگاه اصفهان - یکی از قدیمی‌ترین و معتبرترین دانشگاه‌های ایران.",
-    "category": "other",
-  },
-  {
-    "id": "znu",
-    "name": "دانشگاه زنجان",
-    "url": "https://www.znu.ac.ir",
-    "description": "دانشگاه زنجان - در حال رشد و توسعه.",
-    "category": "other",
-  },
-  {
-    "id": "basu",
-    "name": "دانشگاه بوعلی سینا",
-    "url": "https://www.basu.ac.ir",
-    "description": "دانشگاه بوعلی سینا همدان - معتبر در منطقه غرب.",
-    "category": "other",
-  },
-  {
-    "id": "put",
-    "name": "دانشگاه صنعتی امیرکبیر",
-    "url": "https://www.put.ac.ir",
-    "description": "پلی‌تکنیک تهران - تخصصی در مهندسی و تکنولوژی.",
-    "category": "other",
-  },
-  {
-    "id": "iut",
-    "name": "دانشگاه صنعتی اصفهان",
-    "url": "https://www.iut.ac.ir",
-    "description": "دانشگاه صنعتی اصفهان - معتبر در مهندسی و کشاورزی.",
-    "category": "other",
-  },
-  {
-    "id": "mui",
-    "name": "دانشگاه علوم پزشکی اصفهان",
-    "url": "https://www.mui.ac.ir",
-    "description": "دانشگاه علوم پزشکی اصفهان - معتبر در پزشکی و علوم پزشکی.",
-    "category": "other",
-  },
-  {
-    "id": "kmu",
-    "name": "دانشگاه علوم پزشکی کرمان",
-    "url": "https://www.kmu.ac.ir",
-    "description": "دانشگاه علوم پزشکی کرمان - معتبر در منطقه جنوب شرقی.",
-    "category": "other",
-  },
-  {
-    "id": "tums",
-    "name": "دانشگاه علوم پزشکی تهران",
-    "url": "https://www.tums.ac.ir",
-    "description": "دانشگاه علوم پزشکی تهران - برترین دانشگاه پزشکی ایران.",
-    "category": "other",
-  },
-  {
-    "id": "sbmu",
-    "name": "دانشگاه علوم پزشکی شهید بهشتی",
-    "url": "https://www.sbmu.ac.ir",
-    "description":
-        "دانشگاه علوم پزشکی شهید بهشتی - یکی از معتبرترین دانشگاه‌های پزشکی.",
-    "category": "other",
-  },
-  {
-    "id": "msh",
-    "name": "دانشگاه مشهد علوم پزشکی",
-    "url": "https://www.mums.ac.ir",
-    "description": "دانشگاه علوم پزشکی مشهد - معتبر در پزشکی و خدمات درمانی.",
-    "category": "other",
+    'id': 'ostadbank',
+    'name': 'استادبانک',
+    'url': 'https://www.ostadbank.com',
+    'description':
+        'بانک نمونه سؤالات امتحانی مدارس و معرفی معلمان خصوصی دروس پایه و کنکور.',
+    'category': 'other',
   },
 ];
 
@@ -3131,190 +2842,351 @@ class ResourcesPage extends ConsumerStatefulWidget {
 }
 
 class _ResourcesPageState extends ConsumerState<ResourcesPage> {
-  String _query = '', _category = 'all';
+  String _query = '', _category = 'curriculum';
+  String _grade = '12';
+  StudyTrack _track = StudyTrack.tajrobi;
+  bool _gradeInitialized = false;
+
   @override
   Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    if (!_gradeInitialized) {
+      _gradeInitialized = true;
+      final savedGrade = profilePreference(ref, 'profile.grade');
+      final savedSubject = profilePreference(ref, 'profile.subject');
+      if ({
+        'elementary',
+        '7',
+        '8',
+        '9',
+        '10',
+        '11',
+        '12',
+      }.contains(savedGrade)) {
+        _grade = savedGrade;
+      }
+      if (savedSubject.isNotEmpty) {
+        _track = inferTrackFromText(savedSubject);
+      }
+    }
+
     final custom = _toolRecords(ref, 'tools.resources');
     final bookmarks = _toolRecords(ref, 'tools.resourceBookmarks');
-    final rows = [..._resourceCatalog, ...custom]
-        .where(
-          (row) =>
-              (_category == 'all' ||
-                  (_category == 'saved'
-                      ? bookmarks.any((b) => b['id'] == row['id'])
-                      : row['category'] == _category)) &&
-              '${row['name']} ${row['description']}'.contains(_query),
-        )
-        .toList();
+    final needle = normalizePersianSearch(_query);
+    final rows = [..._resourceCatalog, ...custom].where((row) {
+      final matchesCategory =
+          _category == 'all' ||
+          (_category == 'saved'
+              ? bookmarks.any((b) => b['id'] == row['id'])
+              : row['category'] == _category);
+      if (!matchesCategory) return false;
+      if (needle.isEmpty) return true;
+      return normalizePersianSearch(
+        '${row['name']} ${row['description']} ${row['url']}',
+      ).contains(needle);
+    }).toList();
+
+    final isHighSchool = {'10', '11', '12'}.contains(_grade);
+    final grouped = groupedCurriculumSubjects(
+      grade: _grade,
+      track: _track,
+      query: _query,
+    );
+
     return _ToolLoading(
       child: PageFrame(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _ToolHeading(
-              _toolText(ref, 'کتابخانهٔ منابع', 'Study resources'),
-              _toolText(
-                ref,
-                'فهرست پیوندهای پروژهٔ اولیه؛ دسترسی هر سایت به اینترنت و شرایط همان سایت بستگی دارد.',
-                'The original project’s link directory. Availability and terms depend on each website.',
-              ),
+              english
+                  ? 'Iranian curriculum & study resources'
+                  : 'منابع درسی و برنامهٔ ایران',
+              english
+                  ? 'Official Iranian general and specialized subjects alongside verified educational portals.'
+                  : 'دروس عمومی و تخصصی نظام آموزشی ایران همراه با پایگاه‌های معتبر درسی و کنکوری.',
             ),
             TextField(
+              key: const Key('resource-search'),
               onChanged: (v) => setState(() => _query = v.trim()),
-              decoration: const InputDecoration(
-                hintText: 'جست‌وجوی منابع',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: english
+                    ? 'Search subjects or websites…'
+                    : 'جست‌وجوی درس یا سایت آموزشی…',
+                prefixIcon: const Icon(Icons.search),
               ),
             ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 7,
               runSpacing: 7,
-              children:
-                  const [
-                        ('all', 'همه'),
-                        ('video', 'ویدیو'),
-                        ('answer', 'پاسخنامه'),
-                        ('practice', 'آزمون'),
-                        ('other', 'سایر'),
-                        ('saved', 'نشان‌شده'),
-                      ]
+              children: [
+                ('curriculum', english ? 'Curriculum' : 'دروس عمومی و تخصصی'),
+                ('all', english ? 'All sites' : 'همه سایت‌ها'),
+                ('official', english ? 'Official' : 'رسمی'),
+                ('video', english ? 'Video' : 'ویدیو'),
+                ('practice', english ? 'Practice' : 'آزمون'),
+                ('answer', english ? 'Answers' : 'پاسخنامه'),
+                ('saved', english ? 'Saved' : 'نشان‌شده'),
+              ]
+                  .map(
+                    (category) => ChoiceChip(
+                      label: Text(category.$2),
+                      selected: _category == category.$1,
+                      onSelected: (_) =>
+                          setState(() => _category = category.$1),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 12),
+            if (_category == 'curriculum') ...[
+              DropdownButtonFormField<String>(
+                key: const Key('curriculum-grade'),
+                initialValue: _grade,
+                decoration: InputDecoration(
+                  labelText: english ? 'Grade' : 'پایهٔ تحصیلی',
+                ),
+                items: const ['elementary', '7', '8', '9', '10', '11', '12']
+                    .map(
+                      (g) => DropdownMenuItem(
+                        value: g,
+                        child: Text(educationGradeLabel(g, english: english)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _grade = v);
+                },
+              ),
+              if (isHighSchool) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    StudyTrack.tajrobi,
+                    StudyTrack.riyazi,
+                    StudyTrack.ensani,
+                    StudyTrack.fanni,
+                  ]
                       .map(
-                        (category) => ChoiceChip(
-                          label: Text(category.$2),
-                          selected: _category == category.$1,
-                          onSelected: (_) =>
-                              setState(() => _category = category.$1),
+                        (track) => ChoiceChip(
+                          label: Text(trackLabel(track, english: english)),
+                          selected: _track == track,
+                          onSelected: (_) => setState(() => _track = track),
                         ),
                       )
                       .toList(),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final values = await _toolForm(
-                  context,
-                  title: 'منبع جدید',
-                  fields: [
-                    ('name', 'نام منبع'),
-                    ('url', 'نشانی کامل سایت'),
-                    ('description', 'توضیحات'),
-                  ],
-                );
-                if (values == null) return;
-                final uri = Uri.tryParse(values['url']!);
-                if (uri == null ||
-                    !{'https', 'http'}.contains(uri.scheme) ||
-                    uri.host.isEmpty) {
-                  if (context.mounted) {
-                    _toolNotice(context, 'نشانی باید با https:// شروع شود.');
-                  }
-                  return;
-                }
-                await _saveToolRecords(ref, 'tools.resources', [
-                  ...custom,
-                  {'id': const Uuid().v4(), ...values, 'category': 'other'},
-                ]);
-              },
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('منبع جدید'),
-            ),
-            const SizedBox(height: 10),
-            ...rows.map(
-              (row) => _ToolPanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.menu_book_outlined,
-                          color: AppColors.emerald,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${row['name']}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'نشان‌کردن',
-                          onPressed: () async {
-                            final marked = bookmarks.any(
-                              (b) => b['id'] == row['id'],
-                            );
-                            await _saveToolRecords(
-                              ref,
-                              'tools.resourceBookmarks',
-                              marked
-                                  ? bookmarks
-                                        .where((b) => b['id'] != row['id'])
-                                        .toList()
-                                  : [
-                                      ...bookmarks,
-                                      {'id': row['id']},
-                                    ],
-                            );
-                          },
-                          icon: Icon(
-                            bookmarks.any((b) => b['id'] == row['id'])
-                                ? Icons.bookmark
-                                : Icons.bookmark_outline,
-                            size: 20,
-                            color: AppColors.amber,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${row['description'] ?? ''}',
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12,
-                        height: 1.7,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextButton.icon(
-                            onPressed: () =>
-                                _toolOpenUrl(context, '${row['url']}'),
-                            icon: const Icon(Icons.open_in_new, size: 16),
-                            label: const Text('باز کردن سایت'),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'کپی پیوند',
-                          onPressed: () {
-                            Clipboard.setData(
-                              ClipboardData(text: '${row['url']}'),
-                            );
-                            _toolNotice(context, 'پیوند کپی شد.');
-                          },
-                          icon: const Icon(Icons.copy, size: 17),
-                        ),
-                        if (custom.any((c) => c['id'] == row['id']))
-                          IconButton(
-                            tooltip: 'حذف منبع',
-                            onPressed: () => _saveToolRecords(
-                              ref,
-                              'tools.resources',
-                              custom
-                                  .where((c) => c['id'] != row['id'])
-                                  .toList(),
-                            ),
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                          ),
-                      ],
-                    ),
-                  ],
+                ),
+              ],
+              SectionTitle(
+                english
+                    ? 'Specialized subjects (${grouped.specialized.length})'
+                    : 'دروس تخصصی (${faDigits(grouped.specialized.length)})',
+              ),
+              if (grouped.specialized.isEmpty)
+                Text(
+                  english
+                      ? 'No specialized subject matches this filter.'
+                      : 'درس تخصصی با این جست‌وجو پیدا نشد.',
+                  style: TextStyle(color: muted, fontSize: 12),
+                )
+              else
+                ...grouped.specialized.map(
+                  (subject) => InfoTile(
+                    icon: Icons.science_outlined,
+                    title: english ? subject.titleEn : subject.title,
+                    subtitle: [
+                      english ? subject.groupLabelEn : subject.groupLabel,
+                      if (subject.track != StudyTrack.all)
+                        trackLabel(subject.track, english: english),
+                      if (subject.konkoorRelevant)
+                        english ? 'Konkoor' : 'کنکور',
+                      if (subject.finalExamRelevant)
+                        english ? 'Final exam' : 'امتحان نهایی',
+                    ].join(' · '),
+                    color: primary,
+                  ),
+                ),
+              SectionTitle(
+                english
+                    ? 'General subjects (${grouped.general.length})'
+                    : 'دروس عمومی (${faDigits(grouped.general.length)})',
+              ),
+              if (grouped.general.isEmpty)
+                Text(
+                  english
+                      ? 'No general subject matches this filter.'
+                      : 'درس عمومی با این جست‌وجو پیدا نشد.',
+                  style: TextStyle(color: muted, fontSize: 12),
+                )
+              else
+                ...grouped.general.map(
+                  (subject) => InfoTile(
+                    icon: Icons.menu_book_outlined,
+                    title: english ? subject.titleEn : subject.title,
+                    subtitle: [
+                      english ? subject.groupLabelEn : subject.groupLabel,
+                      if (subject.finalExamRelevant)
+                        english ? 'Final exam' : 'امتحان نهایی',
+                    ].join(' · '),
+                    color: AppColors.blue,
+                  ),
+                ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => _toolOpenUrl(context, 'https://my.medu.ir'),
+                icon: const Icon(Icons.open_in_new, size: 17),
+                label: Text(
+                  english
+                      ? 'Official textbooks & student portal (my.medu.ir)'
+                      : 'دریافت کتاب‌های درسی رسمی از سامانه آموزش و پرورش',
                 ),
               ),
-            ),
-            if (rows.isEmpty) const Text('منبعی با این جست‌وجو پیدا نشد.'),
+            ] else ...[
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final values = await _toolForm(
+                    context,
+                    title: english ? 'New resource' : 'منبع جدید',
+                    fields: [
+                      ('name', english ? 'Resource name' : 'نام منبع'),
+                      ('url', english ? 'Full HTTPS URL' : 'نشانی کامل سایت (https://)'),
+                      ('description', english ? 'Description' : 'توضیحات'),
+                    ],
+                    submit: english ? 'Save' : 'ذخیره',
+                    english: english,
+                  );
+                  if (values == null) return;
+                  final uri = Uri.tryParse(values['url']!);
+                  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+                    if (context.mounted) {
+                      _toolNotice(
+                        context,
+                        english
+                            ? 'URL must start with https://'
+                            : 'نشانی باید با https:// شروع شود.',
+                      );
+                    }
+                    return;
+                  }
+                  await _saveToolRecords(ref, 'tools.resources', [
+                    ...custom,
+                    {'id': const Uuid().v4(), ...values, 'category': 'other'},
+                  ]);
+                },
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(english ? 'Add resource' : 'منبع جدید'),
+              ),
+              const SizedBox(height: 10),
+              ...rows.map(
+                (row) => _ToolPanel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.menu_book_outlined, color: primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${row['name']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: english ? 'Bookmark' : 'نشان‌کردن',
+                            onPressed: () async {
+                              final marked = bookmarks.any(
+                                (b) => b['id'] == row['id'],
+                              );
+                              await _saveToolRecords(
+                                ref,
+                                'tools.resourceBookmarks',
+                                marked
+                                    ? bookmarks
+                                          .where((b) => b['id'] != row['id'])
+                                          .toList()
+                                    : [
+                                        ...bookmarks,
+                                        {'id': row['id']},
+                                      ],
+                              );
+                            },
+                            icon: Icon(
+                              bookmarks.any((b) => b['id'] == row['id'])
+                                  ? Icons.bookmark
+                                  : Icons.bookmark_outline,
+                              size: 20,
+                              color: AppColors.amber,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${row['description'] ?? ''}',
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.7,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextButton.icon(
+                              onPressed: () =>
+                                  _toolOpenUrl(context, '${row['url']}'),
+                              icon: const Icon(Icons.open_in_new, size: 16),
+                              label: Text(
+                                english ? 'Open website' : 'باز کردن سایت',
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: english ? 'Copy link' : 'کپی پیوند',
+                            onPressed: () {
+                              Clipboard.setData(
+                                ClipboardData(text: '${row['url']}'),
+                              );
+                              _toolNotice(
+                                context,
+                                english ? 'Link copied.' : 'پیوند کپی شد.',
+                              );
+                            },
+                            icon: const Icon(Icons.copy, size: 17),
+                          ),
+                          if (custom.any((c) => c['id'] == row['id']))
+                            IconButton(
+                              tooltip: english ? 'Delete resource' : 'حذف منبع',
+                              onPressed: () => _saveToolRecords(
+                                ref,
+                                'tools.resources',
+                                custom
+                                    .where((c) => c['id'] != row['id'])
+                                    .toList(),
+                              ),
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (rows.isEmpty)
+                Text(
+                  english
+                      ? 'No resource matches your search.'
+                      : 'منبعی با این جست‌وجو پیدا نشد.',
+                ),
+            ],
           ],
         ),
       ),
@@ -3789,9 +3661,9 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.place_outlined,
-                          color: AppColors.emerald,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -3851,11 +3723,11 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
               ),
             ),
             if (rows.isEmpty)
-              const InfoTile(
+              InfoTile(
                 icon: Icons.location_on_outlined,
                 title: 'مکانی ذخیره نشده',
                 subtitle: 'در محل مورد نظر، افزودن مکان فعلی را بزن.',
-                color: AppColors.emerald,
+                color: Theme.of(context).colorScheme.primary,
               ),
           ],
         ),

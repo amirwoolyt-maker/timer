@@ -13,12 +13,23 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val MAX_ALARM_SOUND_BYTES = 20L * 1024L * 1024L
+    }
+
     private var soundResult: MethodChannel.Result? = null
     private var soundAlarmId: String? = null
     private var alarmPermissionResult: MethodChannel.Result? = null
     private var alarmNeedsFullScreen = true
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -146,7 +157,10 @@ class MainActivity : FlutterActivity() {
                             else startService(intent)
                             result.success(true)
                         }
-                        "requestAlarmPermissions" -> requestAlarmPermissions(result)
+                        "requestAlarmPermissions" -> requestAlarmPermissions(
+                            result,
+                            fullScreen = call.argument<Boolean>("fullScreen") != false,
+                        )
                         "requestTimerPermissions" -> requestAlarmPermissions(result, fullScreen = false)
                         "setFocusMode" -> {
                             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -300,47 +314,73 @@ class MainActivity : FlutterActivity() {
         }
         if (requestCode != 411) return
         val uri = data?.data
-        if (resultCode == Activity.RESULT_OK && uri != null) {
-            var importedFile: File? = null
-            try {
-                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                catch (_: Exception) { /* Some recorder apps return a temporary content URI. */ }
-                val id = requireNotNull(soundAlarmId)
-                AlarmScheduler.finishSoundEdit(this, id, false)
-                val target = File.createTempFile("alarm-sound-", ".audio", filesDir)
-                importedFile = target
-                contentResolver.openInputStream(uri).use { input ->
-                    requireNotNull(input) { "Selected recording could not be opened" }
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-                val metadata = MediaMetadataRetriever()
-                val duration = try {
-                    metadata.setDataSource(this, Uri.fromFile(target))
-                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                } finally {
-                    metadata.release()
-                }
-                if (duration <= 0L) error("Selected audio has no readable duration")
-                val prefs = AlarmScheduler.preferences(this)
-                prefs.edit()
-                    .putBoolean("soundEdit:$id", true)
-                    .putString("previousSound:$id", prefs.getString("sound:$id", null))
-                    .putLong("previousDuration:$id", prefs.getLong("soundDuration:$id", 30_000L))
-                    .putLong("previousStart:$id", prefs.getLong("soundStart:$id", 0L))
-                    .putString("sound:$id", Uri.fromFile(target).toString())
-                    .putLong("soundDuration:$id", duration)
-                    .putLong("soundStart:$id", 0L)
-                    .remove("activeAlarmError")
-                    .apply()
-                soundResult?.success(target.name)
-            } catch (error: Exception) {
-                importedFile?.delete()
-                soundResult?.error("SOUND_IMPORT", error.message ?: "Could not save selected audio", null)
-            }
-        } else {
-            soundResult?.success(null)
-        }
+        val pendingResult = soundResult
+        val pendingId = soundAlarmId
         soundResult = null
         soundAlarmId = null
+        if (resultCode == Activity.RESULT_OK && uri != null && !pendingId.isNullOrBlank()) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            catch (_: Exception) { /* Some recorder apps return a temporary content URI. */ }
+            ioExecutor.execute {
+                var importedFile: File? = null
+                try {
+                    contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                        if (afd.length > MAX_ALARM_SOUND_BYTES) {
+                            error("Selected audio file exceeds 20 MB limit")
+                        }
+                    }
+                    AlarmScheduler.finishSoundEdit(this, pendingId, false)
+                    val target = File.createTempFile("alarm-sound-", ".audio", filesDir)
+                    importedFile = target
+                    contentResolver.openInputStream(uri).use { input ->
+                        requireNotNull(input) { "Selected recording could not be opened" }
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                total += read
+                                if (total > MAX_ALARM_SOUND_BYTES) {
+                                    error("Selected audio file exceeds 20 MB limit")
+                                }
+                                output.write(buffer, 0, read)
+                            }
+                        }
+                    }
+                    val metadata = MediaMetadataRetriever()
+                    val duration = try {
+                        metadata.setDataSource(this, Uri.fromFile(target))
+                        metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally {
+                        metadata.release()
+                    }
+                    if (duration <= 0L) error("Selected audio has no readable duration")
+                    val prefs = AlarmScheduler.preferences(this)
+                    prefs.edit()
+                        .putBoolean("soundEdit:$pendingId", true)
+                        .putString("previousSound:$pendingId", prefs.getString("sound:$pendingId", null))
+                        .putLong("previousDuration:$pendingId", prefs.getLong("soundDuration:$pendingId", 30_000L))
+                        .putLong("previousStart:$pendingId", prefs.getLong("soundStart:$pendingId", 0L))
+                        .putString("sound:$pendingId", Uri.fromFile(target).toString())
+                        .putLong("soundDuration:$pendingId", duration)
+                        .putLong("soundStart:$pendingId", 0L)
+                        .remove("activeAlarmError")
+                        .commit()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) pendingResult?.success(target.name)
+                    }
+                } catch (error: Exception) {
+                    importedFile?.delete()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            pendingResult?.error("SOUND_IMPORT", error.message ?: "Could not save selected audio", null)
+                        }
+                    }
+                }
+            }
+        } else {
+            pendingResult?.success(null)
+        }
     }
 }

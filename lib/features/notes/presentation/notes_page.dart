@@ -74,14 +74,14 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surface,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: Theme.of(context).dividerColor),
                     ),
                     child: Column(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.edit_note_rounded,
                           size: 40,
-                          color: AppColors.emerald,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(height: 10),
                         Text(
@@ -395,7 +395,7 @@ class NoteTile extends StatelessWidget {
           border: Border.all(
             color: note.pinned
                 ? AppColors.amber.withValues(alpha: .4)
-                : AppColors.border,
+                : Theme.of(context).dividerColor,
           ),
         ),
         child: Column(

@@ -18,13 +18,19 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
   }
 
   Future<void> _publish() async {
+    final english = ref.read(languageProvider);
     final text = controller.text.trim();
     if (text.isEmpty || _publishing) {
       _focus.requestFocus();
       return;
     }
     if (text.length > 2000) {
-      _toolNotice(context, 'متن پست باید کمتر از ۲۰۰۰ نویسه باشد.');
+      _toolNotice(
+        context,
+        english
+            ? 'Post must be under 2000 characters.'
+            : 'متن پست باید کمتر از ۲۰۰۰ نویسه باشد.',
+      );
       return;
     }
     setState(() => _publishing = true);
@@ -37,7 +43,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
           );
       final name =
           prefs.where((p) => p.key == 'profile.name').firstOrNull?.value ??
-          'شما';
+          (english ? 'You' : 'شما');
       final db = ref.read(databaseProvider);
       await db
           .into(db.socialPosts)
@@ -50,29 +56,49 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
             ),
           );
       controller.clear();
-      if (mounted) _toolNotice(context, 'پست روی دستگاه ذخیره شد.');
+      if (mounted) {
+        _toolNotice(
+          context,
+          english ? 'Post saved on this device.' : 'پست روی دستگاه ذخیره شد.',
+        );
+      }
     } catch (_) {
-      if (mounted) _toolNotice(context, 'ذخیره پست ممکن نشد. دوباره تلاش کن.');
+      if (mounted) {
+        _toolNotice(
+          context,
+          english
+              ? 'Could not save post. Try again.'
+              : 'ذخیره پست ممکن نشد. دوباره تلاش کن.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
   }
 
-  void _open(String feature) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => Scaffold(
-        appBar: AppBar(title: Text(featureTitles[feature] ?? 'همراهان')),
-        body: FeaturePage(feature: feature),
+  void _open(String feature) {
+    final english = ref.read(languageProvider);
+    final title =
+        (english ? featureTitlesEn[feature] : featureTitles[feature]) ??
+        (english ? 'Community' : 'همراهان');
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: FeaturePage(feature: feature),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _comment(SocialPost post) async {
+    final english = ref.read(languageProvider);
     final result = await _toolForm(
       context,
-      title: 'پاسخ به ${post.author}',
-      fields: [('body', 'پاسخ تو')],
+      title: english ? 'Reply to ${post.author}' : 'پاسخ به ${post.author}',
+      fields: [('body', english ? 'Your reply' : 'پاسخ تو')],
       multiline: {'body'},
+      submit: english ? 'Save' : 'ذخیره',
     );
     if (result == null || !mounted) return;
     final rows = _toolRecords(ref, 'tools.postComments', listen: false);
@@ -188,8 +214,9 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
           ref
               .watch(postsProvider)
               .when(
-                loading: () =>
-                    const LinearProgressIndicator(color: AppColors.emerald),
+                loading: () => LinearProgressIndicator(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
                 error: (_, _) => Text(
                   english
                       ? 'Posts could not be loaded.'
@@ -225,15 +252,18 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                               children: [
                                 CircleAvatar(
                                   radius: 18,
-                                  backgroundColor: AppColors.emerald.withValues(
-                                    alpha: .14,
-                                  ),
+                                  backgroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .primary
+                                      .withValues(alpha: .14),
                                   child: Text(
                                     post.author.isEmpty
                                         ? '؟'
                                         : post.author.characters.first,
-                                    style: const TextStyle(
-                                      color: AppColors.emerald,
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
                                     ),
                                   ),
                                 ),
@@ -265,7 +295,10 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                   onPressed: () async {
                                     if (!await _toolConfirm(
                                       context,
-                                      'این پست و پاسخ‌هایش حذف شوند؟',
+                                      english
+                                          ? 'Delete this post and its replies?'
+                                          : 'این پست و پاسخ‌هایش حذف شوند؟',
+                                      english: english,
                                     )) {
                                       return;
                                     }
@@ -376,7 +409,10 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                     Clipboard.setData(
                                       ClipboardData(text: post.body),
                                     );
-                                    _toolNotice(context, 'متن کپی شد.');
+                                    _toolNotice(
+                                      context,
+                                      english ? 'Copied.' : 'متن کپی شد.',
+                                    );
                                   },
                                   icon: const Icon(Icons.copy, size: 17),
                                 ),
@@ -388,9 +424,9 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                 margin: const EdgeInsets.only(top: 6),
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppColors.emerald.withValues(
-                                    alpha: .06,
-                                  ),
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.primary.withValues(alpha: .06),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Row(
@@ -405,7 +441,9 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'حذف پاسخ',
+                                      tooltip: english
+                                          ? 'Delete reply'
+                                          : 'حذف پاسخ',
                                       onPressed: () => _saveToolRecords(
                                         ref,
                                         'tools.postComments',
@@ -453,12 +491,12 @@ class _SocialShortcut extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 15),
         decoration: BoxDecoration(
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: Theme.of(context).dividerColor),
           borderRadius: BorderRadius.circular(15),
         ),
         child: Column(
           children: [
-            Icon(icon, color: AppColors.emerald, size: 23),
+            Icon(icon, color: Theme.of(context).colorScheme.primary, size: 23),
             const SizedBox(height: 9),
             Text(
               title,

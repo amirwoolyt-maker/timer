@@ -4,10 +4,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
 import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
 import 'account_page.dart';
+import 'profile_avatar.dart';
 
 /// Shared, authenticated spaces. Personal SQLite data is never uploaded silently.
 class CloudHubPage extends ConsumerStatefulWidget {
@@ -26,13 +29,16 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
   String? get _parent =>
       widget.parentId ?? (widget.mode == 'messages' ? _group : '');
   CloudFeed get _feed => (collection: widget.mode, parentId: _parent);
-  String get _title => switch (widget.mode) {
-    'messages' => 'گفت‌وگوی آنلاین',
-    'rooms' => 'اتاق‌های مشترک',
-    'scores' => 'مطالعهٔ همراهان',
-    'comments' => 'پاسخ‌ها و پسندها',
-    _ => 'همراهان آنلاین',
-  };
+  String get _title {
+    final english = ref.read(languageProvider);
+    return switch (widget.mode) {
+      'messages' => english ? 'Discussion forum' : 'تالار گفت‌وگو',
+      'rooms' => english ? 'Shared rooms' : 'اتاق‌های مشترک',
+      'scores' => english ? 'Study league' : 'مطالعهٔ همراهان',
+      'comments' => english ? 'Replies & likes' : 'پاسخ‌ها و پسندها',
+      _ => english ? 'Community' : 'همراهان آنلاین',
+    };
+  }
   @override
   void dispose() {
     _body.dispose();
@@ -45,7 +51,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
     if (_busy) return;
     final backend = ref.read(onlineBackendProvider),
         user = ref.read(cloudUserProvider).asData?.value;
-    if (backend == null || user == null) return;
+    if (backend == null || user == null || user.isOffline) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -53,7 +59,11 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
     try {
       await action(backend, user);
     } catch (error) {
-      if (mounted) setState(() => _error = onlineError(error));
+      if (mounted) {
+        setState(
+          () => _error = onlineError(error, english: ref.read(languageProvider)),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -74,10 +84,9 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
     final sessions = await (db.select(
       db.studySessions,
     )..where((s) => s.startedAt.isBiggerOrEqualValue(start))).get();
-    final minutes = sessions.fold<int>(
-      0,
-      (sum, session) => sum + session.durationMinutes,
-    );
+    final minutes = sessions
+        .fold<int>(0, (sum, session) => sum + session.durationMinutes)
+        .clamp(0, 10080);
     await backend.write('scores', user, '$minutes', id: user.id);
   });
   void _open(String mode, {String? parentId, String? title}) =>
@@ -89,20 +98,25 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
           ),
         ),
       );
-  Widget _accountButton() => OutlinedButton.icon(
+  Widget _accountButton(bool english) => OutlinedButton.icon(
     onPressed: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('حساب کاربری')),
+          appBar: AppBar(
+            title: Text(english ? 'Account' : 'حساب کاربری'),
+          ),
           body: const AccountPage(),
         ),
       ),
     ),
     icon: const Icon(Icons.person_outline),
-    label: const Text('حساب و ورود ایمیلی'),
+    label: Text(
+      english ? 'Account & email sign-in' : 'حساب و ورود ایمیلی',
+    ),
   );
   @override
   Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
     if (ref.watch(onlineBackendProvider) == null) {
       return const OnlineSetupNotice();
     }
@@ -116,26 +130,36 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(onlineError(error)),
+                  Text(onlineError(error, english: english)),
                   TextButton(
                     onPressed: () => ref.invalidate(cloudUserProvider),
-                    child: const Text('تلاش دوباره'),
+                    child: Text(english ? 'Try again' : 'تلاش دوباره'),
                   ),
-                  _accountButton(),
+                  _accountButton(english),
                 ],
               ),
             ),
           ),
           data: (user) {
             if (user == null) return const AccountPage();
+            final isOffline = user.isOffline;
+            final primary = Theme.of(context).colorScheme.primary;
             final rows = ref.watch(cloudFeedProvider(_feed));
             return RefreshIndicator(
               onRefresh: () async {
+                if (isOffline) {
+                  ref.invalidate(cloudUserProvider);
+                  return;
+                }
                 ref.invalidate(cloudFeedProvider(_feed));
                 try {
                   await ref.read(cloudFeedProvider(_feed).future);
                 } catch (error) {
-                  if (mounted) setState(() => _error = onlineError(error));
+                  if (mounted) {
+                    setState(
+                      () => _error = onlineError(error, english: english),
+                    );
+                  }
                 }
               },
               child: ListView(
@@ -145,8 +169,11 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(22),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF103B32), Color(0xFF1E2449)],
+                      gradient: LinearGradient(
+                        colors: [
+                          Color.lerp(const Color(0xFF103B32), primary, 0.2)!,
+                          const Color(0xFF1E2449),
+                        ],
                       ),
                     ),
                     child: Column(
@@ -167,9 +194,15 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'فضای مشترک کاربران واردشده • تازه‌ترین ۵۰ مورد',
-                          style: TextStyle(
+                        Text(
+                          widget.mode == 'scores'
+                              ? (english
+                                    ? 'Shared 7-day self-reported study minutes'
+                                    : 'مقایسهٔ خوداظهاری زمان مطالعه در ۷ روز اخیر')
+                              : (english
+                                    ? 'Shared authenticated community space'
+                                    : 'فضای مشترک کاربران واردشده'),
+                          style: const TextStyle(
                             color: Color(0xFFCCDDD9),
                             height: 1.8,
                           ),
@@ -177,6 +210,36 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                       ],
                     ),
                   ),
+                  if (isOffline) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.wifi_off_rounded,
+                              color: AppColors.amber,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                english
+                                    ? 'You are offline. Reconnect to read or post in the shared space.'
+                                    : 'در حال حاضر آفلاین هستی. برای خواندن یا ارسال در فضای مشترک، به اینترنت وصل شو.',
+                                style: const TextStyle(fontSize: 12, height: 1.6),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  ref.invalidate(cloudUserProvider),
+                              child: Text(english ? 'Retry' : 'تلاش دوباره'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   if (widget.mode == 'posts')
                     Wrap(
@@ -184,46 +247,62 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                       runSpacing: 8,
                       children: [
                         ActionChip(
-                          label: const Text('گفت‌وگو'),
+                          label: Text(
+                            english ? 'Discussion forum' : 'تالار گفت‌وگو',
+                          ),
                           avatar: const Icon(Icons.forum_outlined, size: 18),
-                          onPressed: () => _open('messages', title: 'گفت‌وگو'),
+                          onPressed: () => _open(
+                            'messages',
+                            title: english
+                                ? 'Discussion forum'
+                                : 'تالار گفت‌وگو',
+                          ),
                         ),
                         ActionChip(
-                          label: const Text('اتاق‌ها'),
+                          label: Text(english ? 'Rooms' : 'اتاق‌ها'),
                           avatar: const Icon(Icons.groups_outlined, size: 18),
-                          onPressed: () =>
-                              _open('rooms', title: 'اتاق‌های مطالعه'),
+                          onPressed: () => _open(
+                            'rooms',
+                            title: english ? 'Study rooms' : 'اتاق‌های مطالعه',
+                          ),
                         ),
                         ActionChip(
-                          label: const Text('مطالعهٔ همراهان'),
+                          label: Text(
+                            english ? 'Study league' : 'مطالعهٔ همراهان',
+                          ),
                           avatar: const Icon(
                             Icons.emoji_events_outlined,
                             size: 18,
                           ),
-                          onPressed: () =>
-                              _open('scores', title: 'مطالعهٔ همراهان'),
+                          onPressed: () => _open(
+                            'scores',
+                            title: english ? 'Study league' : 'مطالعهٔ همراهان',
+                          ),
                         ),
                       ],
                     ),
                   if (widget.mode == 'messages' && widget.parentId == null)
                     DropdownButtonFormField<String>(
                       initialValue: _group,
-                      decoration: const InputDecoration(
-                        labelText: 'گروه مشترک',
+                      decoration: InputDecoration(
+                        labelText: english ? 'Group' : 'گروه مشترک',
                       ),
-                      items: const [
+                      items: [
                         DropdownMenuItem(
                           value: 'general',
-                          child: Text('عمومی'),
+                          child: Text(english ? 'General' : 'عمومی'),
                         ),
-                        DropdownMenuItem(value: 'math', child: Text('ریاضی')),
+                        DropdownMenuItem(
+                          value: 'math',
+                          child: Text(english ? 'Mathematics' : 'ریاضی'),
+                        ),
                         DropdownMenuItem(
                           value: 'science',
-                          child: Text('تجربی'),
+                          child: Text(english ? 'Experimental Sciences' : 'تجربی'),
                         ),
                         DropdownMenuItem(
                           value: 'humanities',
-                          child: Text('انسانی'),
+                          child: Text(english ? 'Humanities' : 'انسانی'),
                         ),
                       ],
                       onChanged: (value) {
@@ -241,39 +320,48 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                     _members(user),
                   const SizedBox(height: 12),
                   if (widget.mode == 'scores') ...[
-                    const Text(
-                      'اشتراک‌گذاری اختیاری مجموع دقیقه‌های هفت روز اخیر. این اعداد خوداظهاری‌اند و رتبه‌بندی رسمی یا ضدتقلب نیستند.',
-                      style: TextStyle(height: 1.9),
+                    Text(
+                      english
+                          ? 'Optionally share your 7-day study minutes. Numbers are self-reported.'
+                          : 'اشتراک‌گذاری اختیاری مجموع دقیقه‌های هفت روز اخیر. این اعداد خوداظهاری‌اند و رتبه‌بندی رسمی یا ضدتقلب نیستند.',
+                      style: const TextStyle(height: 1.9),
                     ),
                     FilledButton.icon(
-                      onPressed: _busy ? null : _shareScore,
+                      onPressed: _busy || isOffline ? null : _shareScore,
                       icon: const Icon(Icons.publish),
-                      label: const Text('انتشار / به‌روزرسانی زمان مطالعهٔ من'),
+                      label: Text(
+                        english
+                            ? 'Publish / update my study time'
+                            : 'انتشار / به‌روزرسانی زمان مطالعهٔ من',
+                      ),
                     ),
                   ] else ...[
                     TextField(
                       key: const Key('cloud-compose'),
                       controller: _body,
+                      enabled: !_busy && !isOffline,
                       minLines: 2,
                       maxLines: 5,
                       maxLength: widget.mode == 'rooms' ? 200 : 2000,
                       decoration: InputDecoration(
                         labelText: widget.mode == 'rooms'
-                            ? 'نام و موضوع اتاق'
+                            ? (english ? 'Room name & topic' : 'نام و موضوع اتاق')
                             : widget.mode == 'posts'
-                            ? 'تجربهٔ مطالعه‌ات را به اشتراک بگذار'
-                            : 'پیام تو',
+                            ? (english
+                                  ? 'Share your study experience'
+                                  : 'تجربهٔ مطالعه‌ات را به اشتراک بگذار')
+                            : (english ? 'Your message' : 'پیام تو'),
                         alignLabelWithHint: true,
                       ),
                     ),
                     FilledButton.icon(
                       key: const Key('cloud-send'),
-                      onPressed: _busy ? null : _send,
+                      onPressed: _busy || isOffline ? null : _send,
                       icon: const Icon(Icons.send_rounded, size: 18),
                       label: Text(
                         widget.mode == 'rooms'
-                            ? 'ساخت اتاق مشترک'
-                            : 'ارسال آنلاین',
+                            ? (english ? 'Create shared room' : 'ساخت اتاق مشترک')
+                            : (english ? 'Send online' : 'ارسال آنلاین'),
                       ),
                     ),
                   ],
@@ -287,46 +375,51 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                       ),
                     ),
                   const SizedBox(height: 18),
-                  rows.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (error, _) => Column(
-                      children: [
-                        Text(onlineError(error)),
-                        TextButton(
-                          onPressed: () =>
-                              ref.invalidate(cloudFeedProvider(_feed)),
-                          child: const Text('بارگذاری دوباره'),
-                        ),
-                      ],
+                  if (!isOffline)
+                    rows.when(
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (error, _) => Column(
+                        children: [
+                          Text(onlineError(error, english: english)),
+                          TextButton(
+                            onPressed: () =>
+                                ref.invalidate(cloudFeedProvider(_feed)),
+                            child: Text(
+                              english ? 'Reload' : 'بارگذاری دوباره',
+                            ),
+                          ),
+                        ],
+                      ),
+                      data: (entries) {
+                        if (entries.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.all(26),
+                            child: Text(
+                              english
+                                  ? 'Nothing posted yet. Be the first!'
+                                  : 'هنوز چیزی منتشر نشده؛ اولین نفر باش.',
+                              textAlign: TextAlign.center,
+                            ),
+                          );
+                        }
+                        final sorted = [...entries];
+                        if (widget.mode == 'scores') {
+                          sorted.sort(
+                            (a, b) => (int.tryParse(b.body) ?? 0).compareTo(
+                              int.tryParse(a.body) ?? 0,
+                            ),
+                          );
+                        }
+                        return Column(
+                          children: sorted
+                              .map((entry) => _entry(entry, user))
+                              .toList(),
+                        );
+                      },
                     ),
-                    data: (entries) {
-                      if (entries.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.all(26),
-                          child: Text(
-                            'هنوز چیزی منتشر نشده؛ اولین نفر باش.',
-                            textAlign: TextAlign.center,
-                          ),
-                        );
-                      }
-                      final sorted = [...entries];
-                      if (widget.mode == 'scores') {
-                        sorted.sort(
-                          (a, b) => (int.tryParse(b.body) ?? 0).compareTo(
-                            int.tryParse(a.body) ?? 0,
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: sorted
-                            .map((entry) => _entry(entry, user))
-                            .toList(),
-                      );
-                    },
-                  ),
                   const SizedBox(height: 16),
-                  _accountButton(),
+                  _accountButton(english),
                 ],
               ),
             );
@@ -334,114 +427,141 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
         );
   }
 
-  Widget _entry(CloudEntry entry, CloudUser user) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: AppColors.emerald.withValues(alpha: .15),
-                child: const Icon(
-                  Icons.person_outline,
-                  color: AppColors.emerald,
+  String _avatarForEntry(CloudEntry entry, CloudUser currentUser) {
+    if (entry.ownerId == currentUser.id &&
+        profileAvatars.containsKey(currentUser.profile.avatar)) {
+      return currentUser.profile.avatar;
+    }
+    if (entry.ownerId.isEmpty) return '';
+    final keys = profileAvatars.keys.toList();
+    return keys[entry.ownerId.hashCode.abs() % keys.length];
+  }
+
+  Widget _entry(CloudEntry entry, CloudUser user) {
+    final english = ref.watch(languageProvider);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                ProfileAvatar(
+                  avatar: _avatarForEntry(entry, user),
+                  radius: 19,
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  entry.name,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    entry.name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
-              ),
-              if (entry.ownerId == user.id)
-                IconButton(
-                  tooltip: 'حذف مورد من',
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                          final confirmed = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('این مورد حذف شود؟'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('انصراف'),
+                if (entry.ownerId == user.id)
+                  IconButton(
+                    tooltip: english ? 'Delete my post' : 'حذف مورد من',
+                    onPressed: _busy || user.isOffline
+                        ? null
+                        : () async {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text(
+                                  english
+                                      ? 'Delete this item?'
+                                      : 'این مورد حذف شود؟',
                                 ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('حذف'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (confirmed == true && mounted) {
-                            await _act(
-                              (backend, _) =>
-                                  backend.remove(widget.mode, entry.id),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: Text(english ? 'Cancel' : 'انصراف'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: Text(english ? 'Delete' : 'حذف'),
+                                  ),
+                                ],
+                              ),
                             );
-                          }
-                        },
-                  icon: const Icon(Icons.delete_outline, size: 19),
+                            if (confirmed == true && mounted) {
+                              await _act(
+                                (backend, _) =>
+                                    backend.remove(widget.mode, entry.id),
+                              );
+                            }
+                          },
+                    icon: const Icon(Icons.delete_outline, size: 19),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              widget.mode == 'scores'
+                  ? (english
+                        ? '${entry.body} study minutes in the last 7 days'
+                        : '${faDigits(entry.body)} دقیقه مطالعه در هفت روز اخیر')
+                  : entry.body,
+              style: const TextStyle(height: 1.9),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              english
+                  ? '${entry.createdAt.toLocal().year}/${entry.createdAt.toLocal().month}/${entry.createdAt.toLocal().day}'
+                  : formatJalali(entry.createdAt.toLocal()),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+            if (widget.mode == 'posts')
+              TextButton.icon(
+                onPressed: () => _open(
+                  'comments',
+                  parentId: entry.id,
+                  title: english ? 'Post replies' : 'گفت‌وگوی پست',
                 ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SelectableText(
-            widget.mode == 'scores'
-                ? '${entry.body} دقیقه مطالعه در هفت روز اخیر'
-                : entry.body,
-            style: const TextStyle(height: 1.9),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${entry.createdAt.toLocal().year}/${entry.createdAt.toLocal().month}/${entry.createdAt.toLocal().day}',
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
-          ),
-          if (widget.mode == 'posts')
-            TextButton.icon(
-              onPressed: () =>
-                  _open('comments', parentId: entry.id, title: 'گفت‌وگوی پست'),
-              icon: const Icon(Icons.chat_bubble_outline, size: 17),
-              label: const Text('پاسخ و پسندها'),
-            ),
-          if (widget.mode == 'rooms')
-            FilledButton.icon(
-              onPressed: _busy
-                  ? null
-                  : () async {
-                      await _act(
-                        (backend, user) => backend.write(
-                          'members',
-                          user,
-                          '',
-                          parentId: entry.id,
-                          id: const Uuid().v5(
-                            Namespace.oid.value,
-                            '${user.id}:${entry.id}',
+                icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                label: Text(english ? 'Replies & likes' : 'پاسخ و پسندها'),
+              ),
+            if (widget.mode == 'rooms')
+              FilledButton.icon(
+                onPressed: _busy || user.isOffline
+                    ? null
+                    : () async {
+                        await _act(
+                          (backend, user) => backend.write(
+                            'members',
+                            user,
+                            '',
+                            parentId: entry.id,
+                            id: const Uuid().v5(
+                              Namespace.oid.value,
+                              '${user.id}:${entry.id}',
+                            ),
                           ),
-                        ),
-                      );
-                      if (mounted && _error == null) {
-                        _open(
-                          'messages',
-                          parentId: entry.id,
-                          title: entry.body,
                         );
-                      }
-                    },
-              icon: const Icon(Icons.login),
-              label: const Text('عضویت و ورود به گفت‌وگوی اتاق'),
-            ),
-        ],
+                        if (mounted && _error == null) {
+                          _open(
+                            'messages',
+                            parentId: entry.id,
+                            title: entry.body,
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.login),
+                label: Text(
+                  english
+                      ? 'Join & open room chat'
+                      : 'عضویت و ورود به گفت‌وگوی اتاق',
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   Widget _likes(CloudUser user) {
+    final english = ref.watch(languageProvider);
     final feed = (collection: 'likes', parentId: widget.parentId);
     final likes = ref.watch(cloudFeedProvider(feed)).asData?.value ?? [];
     final mine = likes.where((entry) => entry.ownerId == user.id).firstOrNull;
@@ -450,7 +570,7 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
       spacing: 8,
       children: [
         OutlinedButton.icon(
-          onPressed: _busy
+          onPressed: _busy || user.isOffline
               ? null
               : () => _act(
                   (backend, user) => mine != null
@@ -470,33 +590,44 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
             mine == null ? Icons.favorite_border : Icons.favorite,
             color: AppColors.red,
           ),
-          label: Text(mine == null ? 'پسندیدن' : 'لغو پسند'),
+          label: Text(
+            mine == null
+                ? (english ? 'Like' : 'پسندیدن')
+                : (english ? 'Unlike' : 'لغو پسند'),
+          ),
         ),
-        Text('${likes.length} پسند در موارد بارگذاری‌شده'),
+        Text(
+          english ? '${likes.length} likes' : '${faDigits(likes.length)} پسند',
+        ),
       ],
     );
   }
 
   Widget _members(CloudUser user) {
+    final english = ref.watch(languageProvider);
     final feed = (collection: 'members', parentId: widget.parentId);
     return ref
         .watch(cloudFeedProvider(feed))
         .when(
           loading: () => const LinearProgressIndicator(),
-          error: (error, _) => Text(onlineError(error)),
+          error: (error, _) => Text(onlineError(error, english: english)),
           data: (members) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'اعضای ثبت‌شده: ${members.map((m) => m.name).join('، ')}',
+                english
+                    ? 'Members: ${members.map((m) => m.name).join(', ')}'
+                    : 'اعضای ثبت‌شده: ${members.map((m) => m.name).join('، ')}',
                 style: const TextStyle(fontSize: 12, height: 1.8),
               ),
-              const Text(
-                'عضویت به معنی حضور آنلاین در همین لحظه نیست.',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              Text(
+                english
+                    ? 'Membership does not indicate live online presence.'
+                    : 'عضویت به معنی حضور آنلاین در همین لحظه نیست.',
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               TextButton(
-                onPressed: _busy
+                onPressed: _busy || user.isOffline
                     ? null
                     : () async {
                         await _act(
@@ -510,7 +641,9 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                         );
                         if (mounted && _error == null) Navigator.pop(context);
                       },
-                child: const Text('لغو عضویت و خروج از اتاق'),
+                child: Text(
+                  english ? 'Leave room' : 'لغو عضویت و خروج از اتاق',
+                ),
               ),
             ],
           ),

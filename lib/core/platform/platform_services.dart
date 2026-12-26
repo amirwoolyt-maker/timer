@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// The native Android bridge. Web/iOS never pretend to support background alarms.
+/// The native Android bridge for alarms, reminders, study timers, and focus mode.
 abstract final class PlatformServices {
   static const _channel = MethodChannel('rahyar/platform');
   static bool get supportsBackgroundAlarms =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      defaultTargetPlatform == TargetPlatform.android;
 
   static Future<T?> _invoke<T>(
     String method, [
@@ -50,8 +50,12 @@ abstract final class PlatformServices {
       await _invoke<bool>('startAlarmChallenge', {'id': id}) ?? false;
   static Future<void> stopAlarmPreview(String id) async =>
       _invoke<void>('stopAlarmPreview', {'id': id});
-  static Future<bool> requestAlarmPermissions() async =>
-      await _invoke<bool>('requestAlarmPermissions') ?? false;
+  static Future<bool> requestAlarmPermissions({bool fullScreen = true}) async =>
+      await _invoke<bool>(
+        'requestAlarmPermissions',
+        fullScreen ? null : {'fullScreen': false},
+      ) ??
+      false;
   static Future<bool> requestTimerPermissions() async =>
       await _invoke<bool>('requestTimerPermissions') ?? false;
   static Future<bool> scheduleStudyTimer(

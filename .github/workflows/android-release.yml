@@ -60,29 +60,8 @@ jobs:
       - name: Test Flutter
         run: flutter test --reporter expanded
 
-      - name: Test preview server
+      - name: Test Python scripts and functions
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
-
-      - name: Build self-contained web app
-        run: flutter build web --release --no-pub --no-web-resources-cdn --dart-define-from-file=config/appwrite.json
-
-      - name: Package web app
-        env:
-          APP_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          mkdir -p dist
-          cd build/web
-          zip -r "../../dist/rahyar-web-${APP_VERSION}.zip" .
-          tar -czf "../../dist/rahyar-appwrite-site-${APP_VERSION}.tar.gz" .
-
-      - name: Upload web build
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-release
-          path: |
-            dist/rahyar-web-${{ steps.version.outputs.version }}.zip
-            dist/rahyar-appwrite-site-${{ steps.version.outputs.version }}.tar.gz
-          if-no-files-found: error
 
   build-and-release:
     needs: checks
@@ -162,12 +141,6 @@ jobs:
           name: android-build-diagnostics
           path: build.log
 
-      - name: Download tested web build
-        uses: actions/download-artifact@v4
-        with:
-          name: web-release
-          path: dist
-
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
@@ -191,5 +164,3 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             build/app/outputs/flutter-apk/app-release.apk
-            dist/rahyar-web-${{ needs.checks.outputs.version }}.zip
-            dist/rahyar-appwrite-site-${{ needs.checks.outputs.version }}.tar.gz

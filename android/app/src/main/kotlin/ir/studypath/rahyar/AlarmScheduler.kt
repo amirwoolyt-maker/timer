@@ -31,12 +31,14 @@ object AlarmScheduler {
         return false
     }
 
-    fun schedule(context: Context, record: JSONObject): Boolean {
+    fun schedule(context: Context, record: JSONObject, forceNextDay: Boolean = false): Boolean {
         val id = record.getString("id")
+        val now = System.currentTimeMillis()
+        val threshold = if (forceNextDay) now + 120_000L else now
         val whenToRing = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, record.getInt("hour")); set(Calendar.MINUTE, record.getInt("minute"))
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DATE, 1)
+            if (timeInMillis <= threshold) add(Calendar.DATE, 1)
         }.timeInMillis
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val operation = pending(context, id)
@@ -53,8 +55,22 @@ object AlarmScheduler {
     }
 
     fun cancel(context: Context, id: String) {
+        stopIfActive(context, id)
         unschedule(context, id)
         clearSound(context, id)
+    }
+
+    fun stopIfActive(context: Context, id: String) {
+        val prefs = preferences(context)
+        val activeAlarm = prefs.getString("activeAlarm", null)
+        val previewAlarm = prefs.getString("previewAlarm", null)
+        if (activeAlarm == id || previewAlarm == id) {
+            val editor = prefs.edit().remove("activeAlarmError")
+            if (activeAlarm == id) editor.remove("activeAlarm")
+            if (previewAlarm == id) editor.remove("previewAlarm")
+            editor.commit()
+            context.stopService(Intent(context, AlarmRingingService::class.java))
+        }
     }
 
     fun unschedule(context: Context, id: String) {

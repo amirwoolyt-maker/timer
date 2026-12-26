@@ -96,6 +96,11 @@ def provision(admin, database_id):
             "columns": ["parentId", "$createdAt"], "orders": ["ASC", "DESC"],
         }, allow_conflict=True)
         admin.wait_ready(base + "/indexes/parent_created")
+        admin.call("POST", base + "/indexes", {
+            "key": "owner_idx", "type": "key",
+            "columns": ["ownerId"], "orders": ["ASC"],
+        }, allow_conflict=True)
+        admin.wait_ready(base + "/indexes/owner_idx")
         print(f"Ready: {table}")
 
 

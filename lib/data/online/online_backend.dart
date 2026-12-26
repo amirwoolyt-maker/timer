@@ -4,6 +4,7 @@ import 'package:appwrite/appwrite.dart';
 import 'package:appwrite/models.dart' as models;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../local/app_database.dart';
 import '../repositories/providers.dart';
 import 'user_profile.dart';
 export 'user_profile.dart';
@@ -97,7 +98,7 @@ final onlineConfigProvider = Provider<OnlineConfig>(
 final onlineBackendProvider = Provider<OnlineBackend?>((ref) {
   final config = ref.watch(onlineConfigProvider);
   if (!config.enabled) return null;
-  return AppwriteBackend(config);
+  return AppwriteBackend(config, ref.read(databaseProvider));
 });
 final cloudUserProvider = FutureProvider<CloudUser?>((ref) async {
   final backend = ref.watch(onlineBackendProvider);
@@ -170,7 +171,9 @@ final cloudFeedProvider = StreamProvider.autoDispose
     .family<List<CloudEntry>, CloudFeed>((ref, feed) {
       final backend = ref.watch(onlineBackendProvider);
       final user = ref.watch(cloudUserProvider).asData?.value;
-      if (backend == null || user == null) return Stream.value([]);
+      if (backend == null || user == null || user.isOffline) {
+        return Stream.value([]);
+      }
       return backend.watch(feed.collection, parentId: feed.parentId);
     });
 
@@ -186,30 +189,49 @@ String normalizeEmailCode(String value) {
   return value.replaceAll(RegExp(r'\s'), '');
 }
 
-String onlineError(Object error) {
+String onlineError(Object error, {bool english = false}) {
+  if (error is ArgumentError) {
+    return english
+        ? 'The entered value is not valid.'
+        : 'مقدار واردشده معتبر نیست.';
+  }
   if (error is AppwriteException) {
     if (error.code == 429) {
-      return 'درخواست‌ها زیاد شده؛ کمی صبر کن و دوباره تلاش کن.';
+      return english
+          ? 'Too many requests; please wait a moment and try again.'
+          : 'درخواست‌ها زیاد شده؛ کمی صبر کن و دوباره تلاش کن.';
     }
     if (error.code == 401) {
-      return 'کد نامعتبر یا منقضی است، یا باید دوباره وارد حساب شوی.';
+      return english
+          ? 'Invalid or expired code, or you need to sign in again.'
+          : 'کد نامعتبر یا منقضی است، یا باید دوباره وارد حساب شوی.';
     }
     if (error.code == 403) {
-      return 'دسترسی کافی نیست؛ ورود و مجوزهای پروژه را بررسی کن.';
+      return english
+          ? 'Not enough permissions; check your sign-in and project rules.'
+          : 'دسترسی کافی نیست؛ ورود و مجوزهای پروژه را بررسی کن.';
     }
     if (error.code == 404) {
-      return 'سرویس آنلاین آماده نیست؛ تنظیمات پروژه و پایگاه‌داده را بررسی کن.';
+      return english
+          ? 'Online service is not ready yet; check project configuration.'
+          : 'سرویس آنلاین آماده نیست؛ تنظیمات پروژه و پایگاه‌داده را بررسی کن.';
     }
-    if (error.code == 409) return 'این مورد قبلاً ثبت شده است.';
+    if (error.code == 409) {
+      return english ? 'This item already exists.' : 'این مورد قبلاً ثبت شده است.';
+    }
     if (error.type == 'user_email_not_whitelisted') {
-      return 'ارسال ایمیل پروژه هنوز برای این نشانی فعال نیست.';
+      return english
+          ? 'Email delivery is not enabled for this address yet.'
+          : 'ارسال ایمیل پروژه هنوز برای این نشانی فعال نیست.';
     }
   }
-  return 'ارتباط برقرار نشد. اینترنت و تنظیمات سرویس را بررسی و دوباره تلاش کن.';
+  return english
+      ? 'Could not connect. Check your internet and service settings and try again.'
+      : 'ارتباط برقرار نشد. اینترنت و تنظیمات سرویس را بررسی و دوباره تلاش کن.';
 }
 
 class AppwriteBackend implements OnlineBackend {
-  AppwriteBackend(this.config) {
+  AppwriteBackend(this.config, [this._db]) {
     final client = Client()
         .setEndpoint(config.endpoint)
         .setProject(config.projectId);
@@ -218,6 +240,7 @@ class AppwriteBackend implements OnlineBackend {
     realtime = Realtime(client);
   }
   final OnlineConfig config;
+  final AppDatabase? _db;
   late final Account account;
   late final TablesDB database;
   late final Realtime realtime;
@@ -300,23 +323,53 @@ class AppwriteBackend implements OnlineBackend {
   Future<void> signOut() async {
     for (final subscription in _subscriptions.toList()) {
       _subscriptions.remove(subscription);
-      await subscription.close();
+      try {
+        await subscription.close();
+      } catch (_) {
+        /* Best-effort realtime cleanup. */
+      }
     }
-    await account.deleteSession(sessionId: 'current');
+    try {
+      await account
+          .deleteSession(sessionId: 'current')
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Offline or already-expired sessions still must clear local active cache.
+    } finally {
+      if (_db != null) {
+        try {
+          await _db.savePreference('account.active', '');
+        } catch (_) {
+          /* Best-effort cache cleanup. */
+        }
+      }
+    }
   }
 
   Future<List<CloudEntry>> _list(String collection, String? parentId) async {
     _checkCollection(collection);
-    final result = await database.listRows(
-      databaseId: config.databaseId,
-      tableId: collection,
-      queries: [
-        if (parentId != null) Query.equal('parentId', parentId),
-        Query.orderDesc(r'$createdAt'),
-        Query.limit(50),
-      ],
-    );
-    return result.rows.map(CloudEntry.fromDocument).toList();
+    final fetchAll = const {'scores', 'likes', 'members'}.contains(collection);
+    final pageLimit = fetchAll ? 100 : 50;
+    final maxPages = fetchAll ? 10 : 1;
+    final entries = <CloudEntry>[];
+    String? cursor;
+    for (var page = 0; page < maxPages; page++) {
+      final result = await database.listRows(
+        databaseId: config.databaseId,
+        tableId: collection,
+        queries: [
+          if (parentId != null) Query.equal('parentId', parentId),
+          Query.orderDesc(r'$createdAt'),
+          Query.limit(pageLimit),
+          if (cursor != null) Query.cursorAfter(cursor),
+        ],
+      );
+      if (result.rows.isEmpty) break;
+      entries.addAll(result.rows.map(CloudEntry.fromDocument));
+      if (result.rows.length < pageLimit) break;
+      cursor = result.rows.last.$id;
+    }
+    return entries;
   }
 
   @override
@@ -386,13 +439,24 @@ class AppwriteBackend implements OnlineBackend {
     String? id,
   }) async {
     _checkCollection(collection);
-    if (body.length > 4000 || user.displayName.length > 100) {
+    final trimmed = body.trim();
+    if (trimmed.length > 4000 || user.displayName.length > 100) {
       throw ArgumentError('Content too long');
+    }
+    if (collection == 'scores') {
+      final score = int.tryParse(trimmed);
+      if (score == null || score < 0 || score > 10080) {
+        throw ArgumentError('Score out of range');
+      }
+    } else if (const {'posts', 'comments', 'messages', 'rooms'}
+            .contains(collection) &&
+        trimmed.isEmpty) {
+      throw ArgumentError('Content cannot be empty');
     }
     final data = {
       'ownerId': user.id,
       'name': user.displayName,
-      'body': body.trim(),
+      'body': trimmed,
       'parentId': parentId,
     };
     if (id != null) {

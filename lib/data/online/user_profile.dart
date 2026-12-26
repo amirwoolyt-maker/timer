@@ -10,6 +10,22 @@ const educationGrades = <String, String>{
   'graduate': 'فارغ‌التحصیل',
 };
 
+String educationGradeLabel(String key, {bool english = false}) {
+  if (!english) return educationGrades[key] ?? key;
+  return switch (key) {
+    'elementary' => 'Elementary (grades 1–6)',
+    '7' => 'Grade 7',
+    '8' => 'Grade 8',
+    '9' => 'Grade 9',
+    '10' => 'Grade 10',
+    '11' => 'Grade 11',
+    '12' => 'Grade 12',
+    'student' => 'University',
+    'graduate' => 'Graduate / Konkoor',
+    _ => key,
+  };
+}
+
 const profileAvatars = <String, ({String emoji, String label})>{
   'fox': (emoji: '🦊', label: 'روباه'),
   'cat': (emoji: '🐱', label: 'گربه'),

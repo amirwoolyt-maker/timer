@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/state/app_state.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_scenes.dart';
+import 'core/widgets/rahyar_logo.dart';
 import 'features/appearance/appearance_page.dart';
 import 'core/platform/platform_services.dart';
 import 'data/repositories/providers.dart';
@@ -17,37 +18,40 @@ import 'data/online/online_backend.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppColors.background,
-    ),
-  );
   runApp(const ProviderScope(child: RahyarApp()));
 }
 
 class RahyarApp extends ConsumerWidget {
   const RahyarApp({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
-    title: 'راهیار',
-    debugShowCheckedModeBanner: false,
-    theme: buildAppTheme(
-      dark: ref.watch(darkModeProvider),
-      scene: ref.watch(appSceneProvider),
-    ),
-    locale: Locale(ref.watch(languageProvider) ? 'en' : 'fa'),
-    supportedLocales: const [Locale('fa'), Locale('en')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    home: const SessionGate(),
-    builder: (context, child) => Directionality(
-      textDirection: ref.watch(languageProvider)
-          ? TextDirection.ltr
-          : TextDirection.rtl,
-      child: child ?? const SizedBox.shrink(),
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dark = ref.watch(darkModeProvider);
+    final scene = ref.watch(appSceneProvider);
+    final english = ref.watch(languageProvider);
+    return MaterialApp(
+      title: english ? 'Rahyar' : 'راهیار',
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(dark: dark, scene: scene),
+      locale: Locale(english ? 'en' : 'fa'),
+      supportedLocales: const [Locale('fa'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: const SessionGate(),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+          systemNavigationBarColor: scene.background(dark),
+          systemNavigationBarIconBrightness:
+              dark ? Brightness.light : Brightness.dark,
+        ),
+        child: Directionality(
+          textDirection: english ? TextDirection.ltr : TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
 }
 
 class SessionGate extends ConsumerStatefulWidget {
@@ -65,8 +69,7 @@ class _SessionGateState extends ConsumerState<SessionGate>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (ref.read(onlineBackendProvider) != null &&
-        PlatformServices.supportsBackgroundAlarms) {
+    if (PlatformServices.supportsBackgroundAlarms) {
       _alarmCheck = Timer.periodic(
         const Duration(seconds: 2),
         (_) => _checkAlarm(),
@@ -159,9 +162,9 @@ class _SessionGateState extends ConsumerState<SessionGate>
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(onlineBackendProvider) == null) return const AppShell();
-    // A scheduled ringing alarm must remain dismissible even while signed out.
+    // A scheduled ringing alarm must remain dismissible even while signed out or offline.
     if (_ringing) return const Scaffold(body: SafeArea(child: AlarmsPage()));
+    if (ref.watch(onlineBackendProvider) == null) return const AppShell();
     final session = ref.watch(cloudUserProvider);
     final user = session.asData?.value;
     // Keep observing authentication while using offline tools, so a subsequent
@@ -182,14 +185,14 @@ class _SessionGateState extends ConsumerState<SessionGate>
   }
 }
 
-class AccountLanding extends StatefulWidget {
+class AccountLanding extends ConsumerStatefulWidget {
   const AccountLanding({this.loading = false, super.key});
   final bool loading;
   @override
-  State<AccountLanding> createState() => _AccountLandingState();
+  ConsumerState<AccountLanding> createState() => _AccountLandingState();
 }
 
-class _AccountLandingState extends State<AccountLanding>
+class _AccountLandingState extends ConsumerState<AccountLanding>
     with SingleTickerProviderStateMixin {
   late final AnimationController _stars = AnimationController(
     vsync: this,
@@ -229,24 +232,20 @@ class _AccountLandingState extends State<AccountLanding>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 500),
               child: widget.loading
-                  ? const Column(
+                  ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          color: AppColors.emerald,
-                          size: 44,
-                        ),
-                        SizedBox(height: 18),
+                        const RahyarLogo(size: 56, showBadge: true),
+                        const SizedBox(height: 18),
                         Text(
-                          'راهیار',
-                          style: TextStyle(
+                          ref.watch(languageProvider) ? 'Rahyar' : 'راهیار',
+                          style: const TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        SizedBox(height: 20),
-                        CircularProgressIndicator(),
+                        const SizedBox(height: 20),
+                        const CircularProgressIndicator(),
                       ],
                     )
                   : const AccountPage(),
@@ -272,6 +271,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Timer? alarmMonitor;
   String? storageError;
   bool changingPage = false;
+  bool _checkingNativeAlarm = false;
 
   @override
   void didChangeDependencies() {
@@ -293,16 +293,26 @@ class _AppShellState extends ConsumerState<AppShell>
     )..repeat(reverse: true);
     ref.read(studyTimerProvider);
     _loadPreferences();
-    alarmMonitor = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => _checkNativeAlarm(),
-    );
+    if (PlatformServices.supportsBackgroundAlarms &&
+        context.findAncestorStateOfType<_SessionGateState>() == null) {
+      alarmMonitor = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _checkNativeAlarm(),
+      );
+    }
   }
 
   Future<void> _checkNativeAlarm() async {
-    final pending = await PlatformServices.pendingAlarmId();
-    if (mounted && pending != null && feature != 'smartAlarm') {
-      setState(() => feature = 'smartAlarm');
+    if (_checkingNativeAlarm) return;
+    _checkingNativeAlarm = true;
+    try {
+      final pending = await PlatformServices.pendingAlarmId();
+      if (mounted && pending != null && feature != 'smartAlarm') {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        setState(() => feature = 'smartAlarm');
+      }
+    } finally {
+      _checkingNativeAlarm = false;
     }
   }
 
@@ -411,13 +421,10 @@ class _AppShellState extends ConsumerState<AppShell>
                           (entry) => DropdownMenuItem(
                             value: entry.key,
                             child: Text(
-                              english
-                                  ? (entry.key == 'elementary'
-                                        ? 'Elementary (grades 1–6)'
-                                        : entry.key == 'student'
-                                        ? 'University'
-                                        : 'Grade ${entry.key}')
-                                  : entry.value,
+                              educationGradeLabel(
+                                entry.key,
+                                english: english,
+                              ),
                             ),
                           ),
                         )
@@ -573,20 +580,7 @@ class _AppShellState extends ConsumerState<AppShell>
                         child: Row(
                           children: [
                             if (feature == null)
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: AppColors.emerald.withValues(
-                                    alpha: .12,
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(
-                                  Icons.auto_awesome_rounded,
-                                  color: AppColors.emerald,
-                                ),
-                              )
+                              const RahyarLogo(size: 38, showBadge: true)
                             else
                               IconButton(
                                 onPressed: () => _navigate(),
@@ -701,70 +695,76 @@ class _AppShellState extends ConsumerState<AppShell>
     context: context,
     showDragHandle: true,
     builder: (context) => Consumer(
-      builder: (context, ref, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'تنظیمات',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            ListTile(
-              key: const Key('open-appearance'),
-              leading: const Icon(Icons.palette_outlined),
-              title: Text(
-                ref.watch(languageProvider)
-                    ? 'Themes and backgrounds'
-                    : 'تم و پس‌زمینه',
+      builder: (context, ref, _) {
+        final english = ref.watch(languageProvider);
+        final primary = Theme.of(context).colorScheme.primary;
+        final scene = ref.watch(appSceneProvider);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                english ? 'Settings' : 'تنظیمات',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-              subtitle: Text(ref.watch(appSceneProvider).title),
-              trailing: const Icon(Icons.chevron_left_rounded),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(this.context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const AppearancePage(),
-                  ),
-                );
-              },
-            ),
-            SwitchListTile.adaptive(
-              value: ref.watch(darkModeProvider),
-              onChanged: (value) async {
-                await ref
-                    .read(databaseProvider)
-                    .savePreference('darkMode', '$value');
-                ref.read(darkModeProvider.notifier).state = value;
-              },
-              title: const Text('حالت تیره'),
-              secondary: const Icon(
-                Icons.auto_awesome_rounded,
-                color: AppColors.emerald,
+              ListTile(
+                key: const Key('open-appearance'),
+                leading: Icon(Icons.palette_outlined, color: primary),
+                title: Text(
+                  english ? 'Themes and backgrounds' : 'تم و پس‌زمینه',
+                ),
+                subtitle: Text(english ? scene.titleEn : scene.title),
+                trailing: Icon(
+                  english
+                      ? Icons.chevron_right_rounded
+                      : Icons.chevron_left_rounded,
+                ),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(this.context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AppearancePage(),
+                    ),
+                  );
+                },
               ),
-            ),
-            SwitchListTile.adaptive(
-              value: ref.watch(languageProvider),
-              onChanged: (value) async {
-                await ref
-                    .read(databaseProvider)
-                    .savePreference('languageEn', '$value');
-                ref.read(languageProvider.notifier).state = value;
-              },
-              title: const Text('رابط انگلیسی'),
-              secondary: const Icon(
-                Icons.translate_rounded,
-                color: AppColors.emerald,
+              SwitchListTile.adaptive(
+                value: ref.watch(darkModeProvider),
+                onChanged: (value) async {
+                  await ref
+                      .read(databaseProvider)
+                      .savePreference('darkMode', '$value');
+                  ref.read(darkModeProvider.notifier).state = value;
+                },
+                title: Text(english ? 'Dark mode' : 'حالت تیره'),
+                secondary: Icon(Icons.dark_mode_outlined, color: primary),
               ),
-            ),
-            const ListTile(
-              leading: Icon(Icons.storage_rounded, color: AppColors.emerald),
-              title: Text('ذخیره‌سازی آفلاین'),
-              subtitle: Text('پایگاه داده SQLite محلی'),
-            ),
-          ],
-        ),
-      ),
+              SwitchListTile.adaptive(
+                value: english,
+                onChanged: (value) async {
+                  await ref
+                      .read(databaseProvider)
+                      .savePreference('languageEn', '$value');
+                  ref.read(languageProvider.notifier).state = value;
+                },
+                title: Text(english ? 'English interface' : 'رابط انگلیسی'),
+                secondary: Icon(Icons.translate_rounded, color: primary),
+              ),
+              ListTile(
+                leading: Icon(Icons.storage_rounded, color: primary),
+                title: Text(english ? 'Offline storage' : 'ذخیره‌سازی آفلاین'),
+                subtitle: Text(
+                  english ? 'Local SQLite database' : 'پایگاه داده SQLite محلی',
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     ),
   );
 }

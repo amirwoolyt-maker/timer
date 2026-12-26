@@ -60,24 +60,14 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                 final now = DateTime.now(), today = DateTime.now();
                 final midnight = DateTime(today.year, today.month, today.day);
                 final completed = tasks.where((t) => t.completed).length;
-                final dates = tasks
-                    .where((t) => t.completedAt != null)
-                    .map(
-                      (t) => DateTime(
-                        t.completedAt!.year,
-                        t.completedAt!.month,
-                        t.completedAt!.day,
-                      ),
-                    )
-                    .toSet();
-                var day = dates.contains(midnight)
-                    ? midnight
-                    : midnight.subtract(const Duration(days: 1));
-                var streak = 0;
-                while (dates.contains(day)) {
-                  streak++;
-                  day = day.subtract(const Duration(days: 1));
-                }
+                final sessions = ref
+                    .watch(_allStudySessionsProvider)
+                    .maybeWhen(
+                      data: (rows) => rows,
+                      orElse: () => const <StudySession>[],
+                    );
+                final streak = calculateActivityStreak(tasks, sessions, now);
+                final primary = Theme.of(context).colorScheme.primary;
                 final categories = tasks.map((t) => t.category).toSet().toList()
                   ..sort();
                 final search = normalizeTaskSearch(query);
@@ -121,7 +111,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                           label: _tr('در پیش', 'Remaining'),
                           value: _digits(tasks.length - completed),
                           icon: Icons.bolt_rounded,
-                          color: AppColors.emerald,
+                          color: primary,
                         ),
                         const SizedBox(width: 8),
                         StatCard(
@@ -224,7 +214,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                           'عنوان، زمان و اولویت کار را انتخاب کن.',
                           'Add a title, due date and priority.',
                         ),
-                        action: _tr('تسک جدید', 'New task'),
+                        action: _tr('کار جدید', 'New task'),
                         onTap: _editTask,
                       )
                     else
@@ -262,7 +252,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
             key: const Key('add-task'),
             onPressed: _saving ? null : _editTask,
             icon: const Icon(Icons.add_rounded, size: 19),
-            label: Text(_tr('تسک جدید', 'New task')),
+            label: Text(_tr('کار جدید', 'New task')),
             style: FilledButton.styleFrom(
               minimumSize: const Size(146, 44),
               elevation: 5,
@@ -301,15 +291,16 @@ class _TasksPageState extends ConsumerState<TasksPage> {
   Future<void> _toggle(Task task) async {
     final db = ref.read(databaseProvider);
     try {
+      String? createdNextId;
       await db.transaction(() async {
-        await (db.update(
-          db.tasks,
-        )..where((row) => row.id.equals(task.id))).write(
-          TasksCompanion(
-            completed: Value(!task.completed),
-            completedAt: Value(task.completed ? null : DateTime.now()),
-          ),
-        );
+        await (db.update(db.tasks)
+              ..where((row) => row.id.equals(task.id) & row.deletedAt.isNull()))
+            .write(
+              TasksCompanion(
+                completed: Value(!task.completed),
+                completedAt: Value(task.completed ? null : DateTime.now()),
+              ),
+            );
         if (task.completed) return;
         final preference =
             await (db.select(db.appPreferences)
@@ -319,13 +310,18 @@ class _TasksPageState extends ConsumerState<TasksPage> {
         final config = jsonDecode(preference.value) as Map<String, dynamic>;
         final repeat = config['repeat'] as String? ?? 'none';
         if (repeat == 'none') return;
-        final nextId = 'repeat-${task.id}';
-        if (await (db.select(
-              db.tasks,
-            )..where((t) => t.id.equals(nextId))).getSingleOrNull() !=
-            null) {
-          return;
+        final existingNextId = config['nextTaskId'] as String?;
+        if (existingNextId != null && existingNextId.isNotEmpty) {
+          final existingNext =
+              await (db.select(db.tasks)..where(
+                    (t) =>
+                        t.id.equals(existingNextId) & t.deletedAt.isNull(),
+                  ))
+                  .getSingleOrNull();
+          if (existingNext != null) return;
         }
+        final nextId = const Uuid().v4();
+        createdNextId = nextId;
         final due = nextTaskOccurrence(task.dueAt ?? DateTime.now(), repeat);
         await db
             .into(db.tasks)
@@ -340,16 +336,28 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                 createdAt: DateTime.now(),
               ),
             );
-        await db.savePreference('taskConfig:$nextId', preference.value);
+        final nextConfig = <String, dynamic>{
+          'repeat': repeat,
+          'tags': config['tags'] ?? '',
+        };
+        await db.savePreference('taskConfig:$nextId', jsonEncode(nextConfig));
+        await db.savePreference(
+          'taskConfig:${task.id}',
+          jsonEncode({...config, 'nextTaskId': nextId}),
+        );
       });
       if (task.completed) {
         await _schedule(task);
       } else {
         await PlatformServices.cancelTask(task.id);
-        final next = await (db.select(
-          db.tasks,
-        )..where((t) => t.id.equals('repeat-${task.id}'))).getSingleOrNull();
-        if (next != null) await _schedule(next);
+        if (createdNextId != null) {
+          final next = await (db.select(db.tasks)
+                ..where(
+                  (t) => t.id.equals(createdNextId!) & t.deletedAt.isNull(),
+                ))
+              .getSingleOrNull();
+          if (next != null) await _schedule(next);
+        }
       }
     } catch (_) {
       _error();
@@ -435,8 +443,8 @@ class _TasksPageState extends ConsumerState<TasksPage> {
           builder: (context, setDialog) => AlertDialog(
             title: Text(
               task == null
-                  ? _tr('تسک جدید', 'New task')
-                  : _tr('ویرایش تسک', 'Edit task'),
+                  ? _tr('کار جدید', 'New task')
+                  : _tr('ویرایش کار', 'Edit task'),
             ),
             content: SizedBox(
               width: 400,
@@ -515,6 +523,7 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                           final picked = await pickJalaliTaskDate(
                             context,
                             initial: due,
+                            english: ref.read(languageProvider),
                           );
                           if (picked != null) {
                             setDialog(
@@ -699,26 +708,29 @@ class _TasksPageState extends ConsumerState<TasksPage> {
 Future<DateTime?> pickJalaliTaskDate(
   BuildContext context, {
   DateTime? initial,
+  bool english = false,
 }) async {
   var date = Jalali.fromDateTime(initial ?? DateTime.now());
   var year = date.year, month = date.month, day = date.day;
+  String digits(int value) => english ? '$value' : faDigits(value);
   return showDialog<DateTime>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setDialog) {
         final maxDay = Jalali(year, month, 1).monthLength;
         if (day > maxDay) day = maxDay;
+        final primary = Theme.of(context).colorScheme.primary;
         return AlertDialog(
-          title: const Text('انتخاب تاریخ شمسی'),
+          title: Text(english ? 'Choose Jalali date' : 'انتخاب تاریخ شمسی'),
           content: SizedBox(
             width: 340,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${faDigits(day)} ${jalaliMonths[month - 1]} ${faDigits(year)}',
-                  style: const TextStyle(
-                    color: AppColors.emerald,
+                  '${digits(day)} ${jalaliMonths[month - 1]} ${digits(year)}',
+                  style: TextStyle(
+                    color: primary,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -730,12 +742,14 @@ Future<DateTime?> pickJalaliTaskDate(
                       child: DropdownButtonFormField<int>(
                         key: ValueKey('d:$maxDay:$day'),
                         initialValue: day,
-                        decoration: const InputDecoration(labelText: 'روز'),
+                        decoration: InputDecoration(
+                          labelText: english ? 'Day' : 'روز',
+                        ),
                         items: List.generate(
                           maxDay,
                           (i) => DropdownMenuItem(
                             value: i + 1,
-                            child: Text(faDigits(i + 1)),
+                            child: Text(digits(i + 1)),
                           ),
                         ),
                         onChanged: (v) => setDialog(() => day = v ?? day),
@@ -746,7 +760,9 @@ Future<DateTime?> pickJalaliTaskDate(
                       flex: 2,
                       child: DropdownButtonFormField<int>(
                         initialValue: month,
-                        decoration: const InputDecoration(labelText: 'ماه'),
+                        decoration: InputDecoration(
+                          labelText: english ? 'Month' : 'ماه',
+                        ),
                         items: List.generate(
                           12,
                           (i) => DropdownMenuItem(
@@ -762,7 +778,9 @@ Future<DateTime?> pickJalaliTaskDate(
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   initialValue: year,
-                  decoration: const InputDecoration(labelText: 'سال'),
+                  decoration: InputDecoration(
+                    labelText: english ? 'Year' : 'سال',
+                  ),
                   items: List.generate(31, (i) => Jalali.now().year - 10 + i)
                       .toSet()
                       .union({year})
@@ -770,7 +788,7 @@ Future<DateTime?> pickJalaliTaskDate(
                       .map(
                         (y) => DropdownMenuItem(
                           value: y,
-                          child: Text(faDigits(y)),
+                          child: Text(digits(y)),
                         ),
                       )
                       .toList(),
@@ -782,12 +800,12 @@ Future<DateTime?> pickJalaliTaskDate(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('انصراف'),
+              child: Text(english ? 'Cancel' : 'انصراف'),
             ),
             FilledButton(
               onPressed: () =>
                   Navigator.pop(context, Jalali(year, month, day).toDateTime()),
-              child: const Text('انتخاب'),
+              child: Text(english ? 'Select' : 'انتخاب'),
             ),
           ],
         );
@@ -814,6 +832,8 @@ class TaskTile extends StatelessWidget {
         !task.completed &&
         task.dueAt != null &&
         task.dueAt!.isBefore(DateTime.now());
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final color = task.priority == 'زیاد'
         ? AppColors.red
         : task.priority == 'کم'
@@ -826,8 +846,8 @@ class TaskTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: task.completed
-              ? AppColors.emerald.withValues(alpha: .28)
-              : AppColors.border,
+              ? primary.withValues(alpha: .35)
+              : Theme.of(context).dividerColor,
         ),
       ),
       child: InkWell(
@@ -841,7 +861,7 @@ class TaskTile extends StatelessWidget {
                 value: task.completed,
                 onChanged: (_) => onToggle(),
                 semanticLabel: english ? 'Complete task' : 'انجام کار',
-                activeColor: AppColors.emerald,
+                activeColor: primary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(7),
                 ),
@@ -867,10 +887,7 @@ class TaskTile extends StatelessWidget {
                           task.description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 11,
-                          ),
+                          style: TextStyle(color: muted, fontSize: 11),
                         ),
                       ),
                     const SizedBox(height: 7),
@@ -880,10 +897,7 @@ class TaskTile extends StatelessWidget {
                       children: [
                         Text(
                           task.category,
-                          style: const TextStyle(
-                            color: AppColors.emerald,
-                            fontSize: 10,
-                          ),
+                          style: TextStyle(color: primary, fontSize: 10),
                         ),
                         Text(
                           english
@@ -900,7 +914,7 @@ class TaskTile extends StatelessWidget {
                           Text(
                             '${formatJalali(task.dueAt!, withYear: false)} · ${formatClock(task.dueAt!)}',
                             style: TextStyle(
-                              color: overdue ? AppColors.red : AppColors.muted,
+                              color: overdue ? AppColors.red : muted,
                               fontSize: 10,
                             ),
                           ),
@@ -956,14 +970,18 @@ class _Greeting extends StatelessWidget {
               : hour < 18
               ? 'روزت بخیر'
               : 'عصرت بخیر');
+    final primary = Theme.of(context).colorScheme.primary;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF173B31), Color(0xFF10221E)],
+        gradient: LinearGradient(
+          colors: [
+            Color.lerp(const Color(0xFF173B31), primary, 0.25)!,
+            const Color(0xFF10221E),
+          ],
         ),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.emerald.withValues(alpha: .2)),
+        border: Border.all(color: primary.withValues(alpha: .28)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -980,7 +998,7 @@ class _Greeting extends StatelessWidget {
                   ),
                 ),
               ),
-              const Icon(Icons.auto_awesome, color: AppColors.emerald),
+              const RahyarLogo(size: 28),
             ],
           ),
           const SizedBox(height: 8),
@@ -996,7 +1014,7 @@ class _Greeting extends StatelessWidget {
             child: LinearProgressIndicator(
               value: all == 0 ? 0 : completed / all,
               minHeight: 5,
-              color: AppColors.emerald,
+              color: primary,
               backgroundColor: Colors.white10,
             ),
           ),

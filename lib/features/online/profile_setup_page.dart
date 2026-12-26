@@ -317,11 +317,10 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                                   (entry) => DropdownMenuItem(
                                     value: entry.key,
                                     child: Text(
-                                      english
-                                          ? (int.tryParse(entry.key) != null
-                                                ? 'Grade ${entry.key}'
-                                                : entry.key)
-                                          : entry.value,
+                                      educationGradeLabel(
+                                        entry.key,
+                                        english: english,
+                                      ),
                                     ),
                                   ),
                                 )

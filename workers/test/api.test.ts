@@ -607,4 +607,199 @@ describe('Worker HTTP integration tests', () => {
     expect(retrySend.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('supports Study Room members collection and zero-minute scores', async () => {
+    const { env } = createEnv();
+    const alice = await signInUser(env, 'alice.room@example.com');
+
+    // Create a room
+    const roomRes = await req(env, '/entries/rooms', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ body: 'اتاق کنکور ریاضی' }),
+    });
+    expect(roomRes.status).toBe(201);
+    const roomId = roomRes.body.id as string;
+
+    // Join room via POST /entries/members with empty body (as CloudHubPage does)
+    const joinRes = await req(env, '/entries/members', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ body: '', parentId: roomId }),
+    });
+    expect(joinRes.status).toBe(201);
+
+    // List members
+    const listMembers = await req(env, `/entries/members?parentId=${roomId}`);
+    expect(listMembers.status).toBe(200);
+    expect(listMembers.body.entries).toHaveLength(1);
+    expect(listMembers.body.entries[0].ownerId).toBe(alice.user.id);
+
+    // Leave room
+    const leaveRes = await req(env, `/entries/members/${joinRes.body.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(leaveRes.status).toBe(200);
+
+    // Allow 0-minute legacy score without 400
+    const zeroScore = await req(env, '/entries/scores', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ body: '0', parentId: '' }),
+    });
+    expect(zeroScore.status).toBe(201);
+    expect(zeroScore.body.entry.body).toBe('0');
+  });
+
+  it('supports D1 /sync GET and POST with last-write-wins, tombstones, and since filtering', async () => {
+    const { env } = createEnv();
+    const alice = await signInUser(env, 'alice.sync@example.com');
+    const bob = await signInUser(env, 'bob.sync@example.com');
+
+    // Unauthenticated sync is rejected
+    const unauthGet = await req(env, '/sync');
+    expect(unauthGet.status).toBe(401);
+    const unauthPost = await req(env, '/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [] }),
+    });
+    expect(unauthPost.status).toBe(401);
+
+    // Push initial items for Alice
+    const t1 = '2026-12-26T10:00:00.000Z';
+    const t2 = '2026-12-26T12:00:00.000Z';
+    const tOlder = '2026-12-26T09:00:00.000Z';
+
+    const push1 = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'tasks',
+            entityId: 'task-1',
+            payload: { title: 'Physics Ch.1', completed: false },
+            updatedAt: t2,
+          },
+          {
+            entityType: 'gamification',
+            entityId: 'xp_pet',
+            payload: { xp: 450, level: 2, petStage: 'sprout' },
+            updatedAt: t1,
+          },
+        ],
+      }),
+    });
+    expect(push1.status).toBe(200);
+    expect(push1.body.accepted).toBe(2);
+
+    // Older write must NOT overwrite newer t2 item (last-write-wins)
+    const pushStale = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'tasks',
+            entityId: 'task-1',
+            payload: { title: 'Stale Title', completed: true },
+            updatedAt: tOlder,
+          },
+        ],
+      }),
+    });
+    expect(pushStale.status).toBe(200);
+
+    const getAll = await req(env, '/sync', {
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(getAll.status).toBe(200);
+    expect(getAll.body.items).toHaveLength(2);
+    const taskItem = (getAll.body.items as Array<Record<string, any>>).find(
+      (i) => i.entityId === 'task-1',
+    );
+    expect(taskItem?.payload.title).toBe('Physics Ch.1');
+    expect(taskItem?.updatedAt).toBe(t2);
+
+    // Incremental since=t1 returns only items strictly after t1 (i.e. task-1 at t2)
+    const getSince = await req(env, `/sync?since=${encodeURIComponent(t1)}`, {
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(getSince.status).toBe(200);
+    expect(getSince.body.items).toHaveLength(1);
+    expect(getSince.body.items[0].entityId).toBe('task-1');
+
+    // Tombstone deletion at t3 > t2
+    const t3 = '2026-12-26T14:00:00.000Z';
+    const pushDelete = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'tasks',
+            entityId: 'task-1',
+            payload: { title: 'Physics Ch.1', completed: false },
+            updatedAt: t3,
+            deletedAt: t3,
+          },
+        ],
+      }),
+    });
+    expect(pushDelete.status).toBe(200);
+
+    const getAfterDelete = await req(env, '/sync?entityType=tasks', {
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(getAfterDelete.status).toBe(200);
+    expect(getAfterDelete.body.items).toHaveLength(1);
+    expect(getAfterDelete.body.items[0].deletedAt).toBe(t3);
+
+    // User isolation: Bob sees 0 items
+    const bobSync = await req(env, '/sync', {
+      headers: { Authorization: `Bearer ${bob.token}` },
+    });
+    expect(bobSync.status).toBe(200);
+    expect(bobSync.body.items).toHaveLength(0);
+
+    // Invalid entityType is rejected with 400
+    const badSync = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'unknown_table',
+            entityId: '1',
+            payload: {},
+            updatedAt: t3,
+          },
+        ],
+      }),
+    });
+    expect(badSync.status).toBe(400);
+  });
 });

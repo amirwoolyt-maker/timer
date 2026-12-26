@@ -16,6 +16,7 @@ import {
   handleGetLeaderboard,
   handlePublishLeaderboard,
 } from './routes/leaderboard';
+import { handleGetSync, handlePostSync } from './routes/sync';
 import { Env } from './types';
 
 function safeDecode(value: string): string | null {
@@ -57,6 +58,14 @@ export default {
       }
       if (method === 'POST' && path === '/auth/sign-out') {
         return await handleSignOut(request, env);
+      }
+
+      // Cross-device D1 Sync routes
+      if (method === 'GET' && path === '/sync') {
+        return await handleGetSync(request, env);
+      }
+      if (method === 'POST' && path === '/sync') {
+        return await handlePostSync(request, env);
       }
 
       // Leaderboard routes

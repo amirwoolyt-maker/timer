@@ -13,6 +13,7 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
+import '../core/gamification/xp_pet_service.dart';
 import '../core/localization/app_strings.dart';
 import '../core/theme/app_scenes.dart';
 import '../core/theme/app_theme.dart';
@@ -22,6 +23,7 @@ import '../core/utils/formatters.dart';
 import '../core/utils/profanity_filter.dart';
 import '../core/utils/study_clock.dart';
 import '../core/widgets/animated_capsule.dart';
+import '../core/widgets/icon_color_picker.dart';
 import '../core/widgets/rahyar_logo.dart';
 import '../core/widgets/scene_scaffold.dart';
 import '../core/platform/platform_services.dart';
@@ -38,6 +40,7 @@ import 'more/presentation/cycle_health_section.dart';
 import 'online/account_page.dart';
 import 'online/profile_setup_page.dart';
 import 'online/cloud_hub_page.dart';
+import 'planner/weekly_map_page.dart';
 
 part 'tasks/presentation/tasks_page.dart';
 part 'notes/presentation/notes_page.dart';
@@ -92,6 +95,7 @@ const featureTitles = <String, String>{
   'dashboard': 'داشبورد آمار',
   'quests': 'مأموریت‌ها و عادت‌ها',
   'calendar': 'تقویم جلالی',
+  'weeklyMap': 'نقشه هفتگی',
   'studyTimer': 'تایمر درس',
   'league': 'مطالعهٔ همراهان',
   'projects': 'پروژه‌ها',
@@ -113,6 +117,7 @@ const featureTitlesEn = <String, String>{
   'dashboard': 'Progress dashboard',
   'quests': 'Quests & habits',
   'calendar': 'Jalali calendar',
+  'weeklyMap': 'Weekly map',
   'studyTimer': 'Study timer',
   'league': 'Study league',
   'projects': 'Projects',

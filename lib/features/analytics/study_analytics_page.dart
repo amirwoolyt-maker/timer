@@ -774,35 +774,114 @@ class _CurvedStudyChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final selected = buckets.isNotEmpty
+        ? buckets[selectedIndex.clamp(0, buckets.length - 1)]
+        : null;
+    final muted = AppColors.mutedOf(context);
+
     return Column(
       children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return GestureDetector(
-                onTapDown: (details) {
-                  if (buckets.isEmpty) return;
-                  final chartLeft = 36.0;
-                  final w = math.max(1.0, constraints.maxWidth - chartLeft - 12);
-                  final localX = (details.localPosition.dx - chartLeft).clamp(0.0, w);
-                  final step = buckets.length == 1 ? w : w / (buckets.length - 1);
-                  final idx = (localX / step).round().clamp(0, buckets.length - 1);
-                  onSelect(idx);
-                },
-                child: CustomPaint(
-                  size: Size(constraints.maxWidth, constraints.maxHeight),
-                  painter: _AreaLinePainter(
-                    buckets: buckets,
-                    selectedIndex: selectedIndex,
-                    lineColor: lineColor,
-                    peerColor: peerColor,
-                    showPeer: showPeer,
-                    dark: dark,
-                    english: english,
-                  ),
+        if (selected != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: AnimatedSwitcher(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              child: Container(
+                key: ValueKey('${selected.axisLabel}-${selected.minutes}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-              );
-            },
+                decoration: BoxDecoration(
+                  color: lineColor.withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: lineColor.withValues(alpha: .28)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.insights_rounded, size: 13, color: lineColor),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        english
+                            ? '${selected.axisLabel}: ${selected.minutes} min'
+                            : '${selected.axisLabel}: ${faDigits(selected.minutes)} دقیقه',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: lineColor,
+                        ),
+                      ),
+                    ),
+                    if (showPeer) ...[
+                      Flexible(
+                        child: Text(
+                          english
+                              ? ' · Peers ${selected.peerAvgMinutes}m'
+                              : ' · هم‌مسیرها ${faDigits(selected.peerAvgMinutes)}د',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10.5, color: muted),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: reduceMotion ? 1.0 : 0.0, end: 1.0),
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            builder: (context, animValue, _) => LayoutBuilder(
+              builder: (context, constraints) {
+                return GestureDetector(
+                  onTapDown: (details) {
+                    if (buckets.isEmpty) return;
+                    final chartLeft = 36.0;
+                    final w = math.max(
+                      1.0,
+                      constraints.maxWidth - chartLeft - 12,
+                    );
+                    final localX = (details.localPosition.dx - chartLeft).clamp(
+                      0.0,
+                      w,
+                    );
+                    final step = buckets.length == 1
+                        ? w
+                        : w / (buckets.length - 1);
+                    final idx = (localX / step).round().clamp(
+                      0,
+                      buckets.length - 1,
+                    );
+                    onSelect(idx);
+                  },
+                  child: CustomPaint(
+                    size: Size(constraints.maxWidth, constraints.maxHeight),
+                    painter: _AreaLinePainter(
+                      buckets: buckets,
+                      selectedIndex: selectedIndex,
+                      lineColor: lineColor,
+                      peerColor: peerColor,
+                      showPeer: showPeer,
+                      dark: dark,
+                      english: english,
+                      animationProgress: animValue,
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -853,6 +932,7 @@ class _AreaLinePainter extends CustomPainter {
     required this.showPeer,
     required this.dark,
     required this.english,
+    this.animationProgress = 1.0,
   });
 
   final List<_ChartBucket> buckets;
@@ -862,6 +942,7 @@ class _AreaLinePainter extends CustomPainter {
   final bool showPeer;
   final bool dark;
   final bool english;
+  final double animationProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -909,11 +990,13 @@ class _AreaLinePainter extends CustomPainter {
     }
 
     List<Offset> toPoints(List<int> values) {
+      final t = animationProgress.clamp(0.0, 1.0);
       return List.generate(values.length, (i) {
         final x = values.length == 1
             ? leftPad + chartW / 2
             : leftPad + chartW * (i / (values.length - 1));
-        final y = topPad + chartH * (1 - (values[i] / scaleMax).clamp(0.0, 1.0));
+        final ratio = (values[i] / scaleMax).clamp(0.0, 1.0) * t;
+        final y = topPad + chartH * (1 - ratio);
         return Offset(x, y);
       });
     }

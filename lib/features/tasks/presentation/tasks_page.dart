@@ -48,6 +48,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
   String? category;
   String? selectedTag;
   bool _saving = false;
+  final Set<String> _togglingIds = <String>{};
 
   @override
   void initState() {
@@ -166,7 +167,8 @@ class _TasksPageState extends ConsumerState<TasksPage>
                       _Greeting(
                         total: tasks.where((t) => !t.completed).length,
                         completed: completed,
-                        all: tasks.length,
+                        sessions: sessions,
+                        prefs: prefs,
                         english: english,
                       ),
                       const SizedBox(height: 10),
@@ -176,6 +178,53 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         prefs: prefs,
                         english: english,
                         onTap: () => openFeaturePage(context, ref, 'quests'),
+                      ),
+                      const SizedBox(height: 8),
+                      InkWell(
+                        key: const Key('tasks-open-weekly-map'),
+                        onTap: () => openFeaturePage(context, ref, 'weeklyMap'),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: primary.withValues(alpha: .08),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: primary.withValues(alpha: .24),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.view_week_rounded,
+                                size: 18,
+                                color: primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  english
+                                      ? 'Weekly study map & schedule'
+                                      : 'نقشه هفتگی و برنامه زمانی',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                english
+                                    ? Icons.chevron_right_rounded
+                                    : Icons.chevron_left_rounded,
+                                size: 18,
+                                color: primary,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Row(
@@ -429,22 +478,32 @@ class _TasksPageState extends ConsumerState<TasksPage>
   }
 
   Future<void> _toggle(Task task) async {
+    if (_togglingIds.contains(task.id)) return;
+    _togglingIds.add(task.id);
     final db = ref.read(databaseProvider);
     try {
       String? createdNextId;
-      await db.transaction(() async {
+      bool wasCompleted = task.completed;
+      try {
+        await db.transaction(() async {
+        final current =
+            await (db.select(db.tasks)
+                  ..where((row) => row.id.equals(task.id) & row.deletedAt.isNull()))
+                .getSingleOrNull();
+        if (current == null) return;
+        wasCompleted = current.completed;
         await (db.update(db.tasks)
-              ..where((row) => row.id.equals(task.id) & row.deletedAt.isNull()))
+              ..where((row) => row.id.equals(current.id) & row.deletedAt.isNull()))
             .write(
               TasksCompanion(
-                completed: Value(!task.completed),
-                completedAt: Value(task.completed ? null : DateTime.now()),
+                completed: Value(!wasCompleted),
+                completedAt: Value(wasCompleted ? null : DateTime.now()),
               ),
             );
-        if (task.completed) return;
+        if (wasCompleted) return;
         final preference =
             await (db.select(db.appPreferences)
-                  ..where((p) => p.key.equals('taskConfig:${task.id}')))
+                  ..where((p) => p.key.equals('taskConfig:${current.id}')))
                 .getSingleOrNull();
         if (preference == null) return;
         final config = jsonDecode(preference.value) as Map<String, dynamic>;
@@ -460,18 +519,39 @@ class _TasksPageState extends ConsumerState<TasksPage>
                   .getSingleOrNull();
           if (existingNext != null) return;
         }
+        // Guard against duplicate child tasks if another task already references this parentTaskId.
+        final allConfigPrefs = await (db.select(db.appPreferences)
+              ..where((p) => p.key.like('taskConfig:%')))
+            .get();
+        for (final pref in allConfigPrefs) {
+          try {
+            final parsed = jsonDecode(pref.value) as Map<String, dynamic>;
+            if (parsed['parentTaskId'] == current.id) {
+              final childId = pref.key.substring('taskConfig:'.length);
+              final childTask = await (db.select(db.tasks)
+                    ..where((t) =>
+                        t.id.equals(childId) &
+                        t.deletedAt.isNull() &
+                        t.completed.equals(false)))
+                  .getSingleOrNull();
+              if (childTask != null) return;
+            }
+          } catch (_) {
+            // Ignore malformed config entries.
+          }
+        }
         final nextId = const Uuid().v4();
         createdNextId = nextId;
-        final due = nextTaskOccurrence(task.dueAt ?? DateTime.now(), repeat);
+        final due = nextTaskOccurrence(current.dueAt ?? DateTime.now(), repeat);
         await db
             .into(db.tasks)
             .insert(
               TasksCompanion.insert(
                 id: nextId,
-                title: task.title,
-                description: Value(task.description),
-                category: Value(task.category),
-                priority: Value(task.priority),
+                title: current.title,
+                description: Value(current.description),
+                category: Value(current.category),
+                priority: Value(current.priority),
                 dueAt: Value(due),
                 createdAt: DateTime.now(),
               ),
@@ -479,17 +559,24 @@ class _TasksPageState extends ConsumerState<TasksPage>
         final nextConfig = <String, dynamic>{
           'repeat': repeat,
           'tags': config['tags'] ?? '',
+          'parentTaskId': current.id,
           if ((config['projectId'] as String? ?? '').isNotEmpty)
             'projectId': config['projectId'],
         };
         await db.savePreference('taskConfig:$nextId', jsonEncode(nextConfig));
         await db.savePreference(
-          'taskConfig:${task.id}',
+          'taskConfig:${current.id}',
           jsonEncode({...config, 'nextTaskId': nextId}),
         );
-      });
-      if (task.completed) {
-        await _schedule(task);
+        });
+      } finally {
+        _togglingIds.remove(task.id);
+      }
+      if (wasCompleted) {
+        final refreshed = await (db.select(db.tasks)
+              ..where((t) => t.id.equals(task.id) & t.deletedAt.isNull()))
+            .getSingleOrNull();
+        if (refreshed != null) await _schedule(refreshed);
       } else {
         await PlatformServices.cancelTask(task.id);
         if (createdNextId != null) {
@@ -503,6 +590,8 @@ class _TasksPageState extends ConsumerState<TasksPage>
       }
     } catch (_) {
       _error();
+    } finally {
+      _togglingIds.remove(task.id);
     }
   }
 
@@ -1507,10 +1596,13 @@ class _Greeting extends ConsumerWidget {
   const _Greeting({
     required this.total,
     required this.completed,
-    required this.all,
+    required this.sessions,
+    required this.prefs,
     required this.english,
   });
-  final int total, completed, all;
+  final int total, completed;
+  final List<StudySession> sessions;
+  final List<AppPreference> prefs;
   final bool english;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1528,9 +1620,20 @@ class _Greeting extends ConsumerWidget {
               : 'عصرت بخیر');
     final scene = ref.watch(appSceneProvider);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final progress = all == 0 ? 0.0 : completed / all;
-    final percent = (progress * 100).round();
-    final xp = completed * 20;
+    final minutes = sessions.fold<int>(
+      0,
+      (sum, item) => sum + item.durationMinutes,
+    );
+    final snapshot = calculateXpPetSnapshot(
+      completedTasks: completed,
+      totalStudyMinutes: minutes,
+      completedHabits: countCompletedHabits(prefs),
+      currentPet: loadPetFromPreferences(prefs),
+    );
+    final progress = snapshot.levelProgress;
+    final percent = snapshot.levelPercent;
+    final xp = snapshot.totalXp;
+    final level = snapshot.level;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -1632,7 +1735,9 @@ class _Greeting extends ConsumerWidget {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  english ? '$percent% done' : '${faDigits(percent)}٪ پیشرفت',
+                  english
+                      ? 'Lv.$level · $percent%'
+                      : 'سطح ${faDigits(level)} · ${faDigits(percent)}٪',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

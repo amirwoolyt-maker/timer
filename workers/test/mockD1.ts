@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 class MockD1PreparedStatement {
@@ -69,11 +69,14 @@ export class MockD1Database {
   constructor(applyMigrations = true) {
     this.db = new DatabaseSync(':memory:');
     if (applyMigrations) {
-      const migrationSql = readFileSync(
-        resolve(process.cwd(), 'migrations/0001_init.sql'),
-        'utf-8',
-      );
-      this.db.exec(migrationSql);
+      const migrationsDir = resolve(process.cwd(), 'migrations');
+      const files = readdirSync(migrationsDir)
+        .filter((f) => f.endsWith('.sql'))
+        .sort();
+      for (const file of files) {
+        const migrationSql = readFileSync(resolve(migrationsDir, file), 'utf-8');
+        this.db.exec(migrationSql);
+      }
     }
   }
 

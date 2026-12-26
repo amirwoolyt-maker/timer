@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:appwrite/appwrite.dart';
 import 'package:appwrite/models.dart' as models;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,8 +81,8 @@ class CloudUser {
 }
 
 class EmailChallenge {
-  const EmailChallenge(this.userId, this.phrase);
-  final String userId, phrase;
+  const EmailChallenge(this.userId, this.phrase, {this.delivery = ''});
+  final String userId, phrase, delivery;
 }
 
 class CloudEntry {
@@ -263,6 +264,14 @@ String onlineError(Object error, {bool english = false}) {
           ? 'The entered value is not valid.'
           : 'مقدار واردشده معتبر نیست.';
     }
+    if (error.statusCode >= 500) {
+      return english
+          ? 'Server error (${error.statusCode}): ${error.message}'
+          : 'خطای سرور (${error.statusCode}): سرویس پاسخ مناسبی نداد؛ کمی بعد دوباره تلاش کن.';
+    }
+    return english
+        ? 'Request failed (${error.statusCode}): ${error.message}'
+        : 'درخواست ناموفق بود (${error.statusCode}): ${error.message}';
   }
   if (error is AppwriteException) {
     if (error.code == 429) {
@@ -293,6 +302,11 @@ String onlineError(Object error, {bool english = false}) {
           ? 'Email delivery is not enabled for this address yet.'
           : 'ارسال ایمیل پروژه هنوز برای این نشانی فعال نیست.';
     }
+  }
+  if (error is SocketException || error is TimeoutException) {
+    return english
+        ? 'Network connection failed or timed out. Check your internet and try again.'
+        : 'اتصال اینترنت برقرار نشد یا زمان پاسخ به پایان رسید. اینترنت را بررسی و دوباره تلاش کن.';
   }
   return english
       ? 'Could not connect. Check your internet and service settings and try again.'

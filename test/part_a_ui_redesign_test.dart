@@ -324,6 +324,8 @@ void main() {
       expect(find.text('#زیست'), findsWidgets);
 
       // Complete repeating task -> spawns next occurrence with projectId & tags
+      await tester.ensureVisible(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).first);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),

@@ -89,6 +89,21 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
     final minutes = sessions
         .fold<int>(0, (sum, session) => sum + session.durationMinutes)
         .clamp(0, 10080);
+    if (minutes == 0) {
+      if (mounted) {
+        final english = ref.read(languageProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              english
+                  ? 'Record a study session first to share your score.'
+                  : 'ابتدا یک جلسهٔ مطالعه ثبت کن تا زمانت به اشتراک گذاشته شود.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     await backend.write('scores', user, '$minutes', id: user.id);
   });
   void _open(String mode, {String? parentId, String? title}) =>
@@ -238,7 +253,9 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
                             TextButton(
                               onPressed: () =>
                                   ref.invalidate(cloudUserProvider),
-                              child: Text(english ? 'Retry' : 'تلاش دوباره'),
+                              child: Text(
+                                english ? 'Retry connection' : 'تلاش مجدد اتصال',
+                              ),
                             ),
                           ],
                         ),

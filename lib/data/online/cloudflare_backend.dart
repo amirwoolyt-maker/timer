@@ -261,7 +261,8 @@ class CloudflareBackend implements OnlineBackend {
     _pendingChallenges[challengeId] = normalized;
     _lastChallengeId = challengeId;
     final phrase = '${data['phrase'] ?? data['devCode'] ?? ''}';
-    return EmailChallenge(challengeId, phrase);
+    final delivery = '${data['delivery'] ?? ''}';
+    return EmailChallenge(challengeId, phrase, delivery: delivery);
   }
 
   @override
@@ -499,5 +500,41 @@ class CloudflareBackend implements OnlineBackend {
     _checkCollection(collection);
     final cleanId = Uri.encodeComponent(id.trim());
     await requestJson('DELETE', '/entries/$collection/$cleanId');
+  }
+
+  /// Pulls synced user items from Cloudflare D1 (`GET /sync`).
+  Future<({List<Map<String, dynamic>> items, String? serverTime})> syncPull({
+    String? since,
+    String? entityType,
+  }) async {
+    final query = <String, String>{
+      if (since != null && since.trim().isNotEmpty) 'since': since.trim(),
+      if (entityType != null && entityType.trim().isNotEmpty)
+        'entityType': entityType.trim(),
+    };
+    final data = await requestJson('GET', '/sync', queryParameters: query);
+    final rawItems = data['items'];
+    final items = rawItems is List
+        ? rawItems
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList()
+        : const <Map<String, dynamic>>[];
+    final serverTime = data['serverTime'] as String?;
+    return (items: items, serverTime: serverTime);
+  }
+
+  /// Pushes a batch of user items to Cloudflare D1 (`POST /sync`).
+  Future<({int accepted, String? serverTime})> syncPush(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final data = await requestJson(
+      'POST',
+      '/sync',
+      body: {'items': items},
+    );
+    final accepted = (data['accepted'] as num?)?.toInt() ?? items.length;
+    final serverTime = data['serverTime'] as String?;
+    return (accepted: accepted, serverTime: serverTime);
   }
 }

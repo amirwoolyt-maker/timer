@@ -53,12 +53,26 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       final challenge = await backend.sendCode(_email.text);
       if (!mounted) return;
       setState(() {
-        _challenge = challenge;
+        final hasDevCode = RegExp(r'^\d{6}$').hasMatch(challenge.phrase);
+        _challenge =
+            (challenge.delivery == 'pending_email_config' && !hasDevCode)
+            ? null
+            : challenge;
         _code.clear();
         _resendAt = DateTime.now().add(const Duration(seconds: 60));
-        _notice = english
-            ? 'Code sent to your email; check Spam if needed.'
-            : 'کد به ایمیلت ارسال شد؛ پوشهٔ Spam را هم بررسی کن.';
+        if (challenge.delivery == 'pending_email_config') {
+          _notice = english
+              ? 'Email OTP delivery (RESEND_API_KEY) is pending server setup; code email cannot be sent yet.'
+              : 'ارسال ایمیل کد ورود در سرور هنوز پیکربندی نشده است (RESEND_API_KEY)؛ فعلاً امکان ارسال ایمیل وجود ندارد.';
+        } else if (hasDevCode) {
+          _notice = english
+              ? 'Test code: ${challenge.phrase}'
+              : 'کد آزمایشی: ${challenge.phrase}';
+        } else {
+          _notice = english
+              ? 'Code sent to your email; check Spam if needed.'
+              : 'کد به ایمیلت ارسال شد؛ پوشهٔ Spam را هم بررسی کن.';
+        }
       });
       _timer?.cancel();
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {

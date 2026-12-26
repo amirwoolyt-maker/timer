@@ -285,6 +285,7 @@ class FeaturePage extends ConsumerWidget {
       'dashboard' => const DashboardPage(),
       'quests' => const QuestsAndHabitsPage(),
       'calendar' => const JalaliCalendarPage(),
+      'weeklyMap' => const WeeklyMapPage(),
       'projects' => const ProjectsPage(),
       'trash' => const TrashPage(),
       'smartAlarm' => const AlarmsPage(),
@@ -312,13 +313,54 @@ final _allStudySessionsProvider = StreamProvider<List<StudySession>>((ref) {
   )..orderBy([(row) => OrderingTerm.desc(row.startedAt)])).watch();
 });
 
+int _parseCustomQuestsXp(List<AppPreference> prefs) {
+  for (final pref in prefs) {
+    if (pref.key == 'tools.customQuests' && pref.value.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(pref.value);
+        if (decoded is! List) return 0;
+        var sum = 0;
+        for (final row in decoded) {
+          if (row is Map) {
+            final current = (row['current'] as num?)?.toInt() ?? 0;
+            final target = ((row['target'] as num?)?.toInt() ?? 1).clamp(1, 999);
+            final xp = (row['xp'] as num?)?.toInt() ?? 0;
+            if (current >= target || row['completed'] == true) {
+              sum += xp;
+            }
+          }
+        }
+        return sum;
+      } catch (_) {
+        return 0;
+      }
+    }
+  }
+  return 0;
+}
+
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(tasksProvider);
     final sessions = ref.watch(_allStudySessionsProvider);
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? <AppPreference>[];
     final english = ref.watch(languageProvider);
+    final cloudUser = ref.watch(cloudUserProvider).asData?.value;
+    final userName = profilePreference(
+      ref,
+      'profile.name',
+      cloudUser?.name.isNotEmpty == true
+          ? cloudUser!.name
+          : (english ? 'Rahyar Learner' : 'کاربر راهیار'),
+    );
+    final userGrade = profilePreference(ref, 'profile.grade');
+    final userSubject = profilePreference(ref, 'profile.subject');
+    final userAvatar = profilePreference(ref, 'profile.avatar');
+    final userPhoto = profilePreference(ref, 'profile.photoPath');
+
     return PageFrame(
       child: tasks.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -333,18 +375,19 @@ class DashboardPage extends ConsumerWidget {
               0,
               (sum, item) => sum + item.durationMinutes,
             );
-            final xp = done * 20 + minutes * 2;
-            final level = (xp ~/ 500 + 1).clamp(1, 8);
-            const names = [
-              'تازه‌کار',
-              'جوینده',
-              'پرتلاش',
-              'هدفمند',
-              'پیشرو',
-              'حرفه‌ای',
-              'قهرمان',
-              'اسطوره',
-            ];
+            final snapshot = calculateXpPetSnapshot(
+              completedTasks: done,
+              totalStudyMinutes: minutes,
+              completedHabits: countCompletedHabits(prefs),
+              completedQuestsXp: _parseCustomQuestsXp(prefs),
+              currentPet: loadPetFromPreferences(prefs),
+            );
+            final xp = snapshot.totalXp;
+            final level = snapshot.level;
+            final levelTitle = snapshot.levelTitle(english: english);
+            final primary = Theme.of(context).colorScheme.primary;
+            final purple = AppColors.purpleOf(context);
+            final muted = AppColors.mutedOf(context);
             final now = DateTime.now();
             final streak = calculateActivityStreak(items, history, now);
             final peak = <int, int>{};
@@ -360,6 +403,118 @@ class DashboardPage extends ConsumerWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Container(
+                  key: const Key('dashboard-profile-hero'),
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        primary.withValues(alpha: .15),
+                        purple.withValues(alpha: .11),
+                      ],
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                    ),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: primary.withValues(alpha: .28)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ProfileAvatar(
+                            avatar: userAvatar,
+                            photoPath: userPhoto,
+                            radius: 26,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (userGrade.isNotEmpty ||
+                                        userSubject.isNotEmpty)
+                                      MiniCapsuleBadge(
+                                        label: [
+                                          if (userGrade.isNotEmpty) userGrade,
+                                          if (userSubject.isNotEmpty)
+                                            userSubject,
+                                        ].join(' · '),
+                                        color: primary,
+                                        icon: Icons.school_rounded,
+                                      ),
+                                    MiniCapsuleBadge(
+                                      label:
+                                          '${snapshot.pet.name} · ${snapshot.pet.stage.label(english: english)}',
+                                      color: purple,
+                                      icon: Icons.pets_rounded,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              english
+                                  ? 'Level $level · $levelTitle'
+                                  : 'سطح ${faDigits(level)} · $levelTitle',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              english
+                                  ? '${snapshot.currentLevelXp}/${snapshot.nextLevelXp} XP (${snapshot.levelPercent}%)'
+                                  : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} XP (${faDigits(snapshot.levelPercent)}٪)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: muted, fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: snapshot.levelProgress,
+                          minHeight: 7,
+                          color: primary,
+                          backgroundColor: primary.withValues(alpha: .16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
                 Text(
                   english ? 'Your progress' : 'رشدت را ببین',
                   style: const TextStyle(
@@ -391,8 +546,8 @@ class DashboardPage extends ConsumerWidget {
                     const SizedBox(width: 8),
                     StatCard(
                       label: english
-                          ? 'Level $level / 8'
-                          : 'سطح ${faDigits(level)} از ۸ · ${names[level - 1]}',
+                          ? 'Level $level · $levelTitle'
+                          : 'سطح ${faDigits(level)} · $levelTitle',
                       value: faDigits(level),
                       countValue: level,
                       countFormatter: (v) => english ? '$v' : faDigits(v),
@@ -462,6 +617,19 @@ class DashboardPage extends ConsumerWidget {
                         ? 'Tap to view quest progress, XP rewards and habit streaks.'
                         : 'برای دیدن پیشرفت مأموریت‌ها، پاداش امتیاز و زنجیره عادت‌ها ضربه بزن.',
                     color: AppColors.purpleOf(context),
+                  ),
+                ),
+                InkWell(
+                  key: const Key('dashboard-open-weekly-map'),
+                  onTap: () => openFeaturePage(context, ref, 'weeklyMap'),
+                  borderRadius: BorderRadius.circular(18),
+                  child: InfoTile(
+                    icon: Icons.view_week_rounded,
+                    title: english ? 'Weekly study map' : 'نقشه هفتگی مطالعه',
+                    subtitle: english
+                        ? 'View your recurring weekly schedule and day exceptions.'
+                        : 'مشاهده جدول هفتگی، برنامه‌های تکرارشونده و استثناهای روزانه.',
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
                 SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
@@ -685,7 +853,35 @@ class QuestsAndHabitsPage extends ConsumerWidget {
       notes: notes,
       english: english,
     );
-    final allQuests = [...daily, ...weekly];
+    final customRows = _toolRecords(ref, 'tools.customQuests');
+    final customQuests = customRows.map((row) {
+      final target = ((row['target'] as num?)?.toInt() ?? 1).clamp(1, 999);
+      final current = ((row['current'] as num?)?.toInt() ?? 0).clamp(0, 999);
+      final xp = ((row['xp'] as num?)?.toInt() ?? 30).clamp(5, 1000);
+      final completed = current >= target || row['completed'] == true;
+      return (
+        raw: row,
+        quest: (
+          id: '${row['id'] ?? ''}',
+          title: '${row['title'] ?? ''}',
+          subtitle: '${row['subtitle'] ?? ''}'.isNotEmpty
+              ? '${row['subtitle']}'
+              : (english ? 'Custom personal quest' : 'مأموریت شخصی'),
+          current: current,
+          target: target,
+          xp: xp,
+          icon: resolveIconByKey(row['icon'] as String?, fallback: Icons.star_rounded),
+          color: resolveColorByHex(row['color'] as String?),
+          completed: completed,
+        ),
+      );
+    }).toList();
+
+    final allQuests = [
+      ...daily,
+      ...weekly,
+      ...customQuests.map((e) => e.quest),
+    ];
     final doneCount = allQuests.where((q) => q.completed).length;
     final earnedXp = allQuests
         .where((q) => q.completed)
@@ -758,6 +954,75 @@ class QuestsAndHabitsPage extends ConsumerWidget {
               ],
             ),
           ),
+          SectionTitle(
+            english ? 'Personal quests' : 'مأموریت‌های شخصی',
+            action: english ? '+ New quest' : '+ مأموریت جدید',
+            onTap: () => _openCustomQuestSheet(context, ref, customRows),
+          ),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const Key('add-custom-quest'),
+              onPressed: () => _openCustomQuestSheet(context, ref, customRows),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(
+                english ? 'Create personal quest' : 'ساخت مأموریت شخصی',
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (customQuests.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                english
+                    ? 'Create your own study or personal quests with custom icons and XP.'
+                    : 'مأموریت‌های شخصی خودت را با نماد، رنگ و امتیاز دلخواه بساز.',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            )
+          else
+            for (final entry in customQuests)
+              _CustomQuestCard(
+                quest: entry.quest,
+                english: english,
+                onIncrement: () async {
+                  final next = (entry.quest.current + 1).clamp(
+                    0,
+                    entry.quest.target,
+                  );
+                  await _saveToolRecords(
+                    ref,
+                    'tools.customQuests',
+                    customRows
+                        .map(
+                          (r) => r['id'] == entry.quest.id
+                              ? {
+                                  ...r,
+                                  'current': next,
+                                  'completed': next >= entry.quest.target,
+                                }
+                              : r,
+                        )
+                        .toList(),
+                  );
+                },
+                onEdit: () => _openCustomQuestSheet(
+                  context,
+                  ref,
+                  customRows,
+                  existing: entry.raw,
+                ),
+                onDelete: () async {
+                  await _saveToolRecords(
+                    ref,
+                    'tools.customQuests',
+                    customRows
+                        .where((r) => r['id'] != entry.quest.id)
+                        .toList(),
+                  );
+                },
+              ),
           SectionTitle(english ? 'Daily quests' : 'مأموریت‌های امروز'),
           for (final quest in daily)
             _QuestCard(quest: quest, english: english),
@@ -766,6 +1031,353 @@ class QuestsAndHabitsPage extends ConsumerWidget {
             _QuestCard(quest: quest, english: english),
           SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
           const _HabitsPanel(),
+        ],
+      ),
+    );
+  }
+
+  static Future<void> _openCustomQuestSheet(
+    BuildContext context,
+    WidgetRef ref,
+    List<Map<String, dynamic>> rows, {
+    Map<String, dynamic>? existing,
+  }) async {
+    final english = ref.read(languageProvider);
+    final titleCtrl = TextEditingController(
+      text: '${existing?['title'] ?? ''}',
+    );
+    final subCtrl = TextEditingController(
+      text: '${existing?['subtitle'] ?? ''}',
+    );
+    final targetCtrl = TextEditingController(
+      text: '${existing?['target'] ?? 3}',
+    );
+    final xpCtrl = TextEditingController(
+      text: '${existing?['xp'] ?? 40}',
+    );
+    var iconKey = '${existing?['icon'] ?? 'rocket'}';
+    var colorHex = '${existing?['color'] ?? '#6366F1'}';
+    final formKey = GlobalKey<FormState>();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _DialogControllers(
+        controllers: [titleCtrl, subCtrl, targetCtrl, xpCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
+              ),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(26),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).dividerColor,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              existing == null
+                                  ? (english
+                                        ? 'New personal quest'
+                                        : 'مأموریت شخصی جدید')
+                                  : (english
+                                        ? 'Edit personal quest'
+                                        : 'ویرایش مأموریت شخصی'),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(sheetCtx, false),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                        child: Form(
+                          key: formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextFormField(
+                                key: const Key('custom-quest-title'),
+                                controller: titleCtrl,
+                                maxLength: 60,
+                                decoration: InputDecoration(
+                                  labelText: english
+                                      ? 'Quest title'
+                                      : 'عنوان مأموریت',
+                                ),
+                                validator: (v) =>
+                                    v == null || v.trim().isEmpty
+                                    ? (english
+                                          ? 'Enter a title'
+                                          : 'عنوان را وارد کن')
+                                    : null,
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                controller: subCtrl,
+                                maxLength: 100,
+                                decoration: InputDecoration(
+                                  labelText: english
+                                      ? 'Description (optional)'
+                                      : 'توضیح کوتاه (اختیاری)',
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const Key('custom-quest-target'),
+                                      controller: targetCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: InputDecoration(
+                                        labelText: english
+                                            ? 'Target count'
+                                            : 'تعداد هدف',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const Key('custom-quest-xp'),
+                                      controller: xpCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: InputDecoration(
+                                        labelText: english
+                                            ? 'XP reward'
+                                            : 'پاداش XP',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              IconColorPickerInline(
+                                selectedIconKey: iconKey,
+                                selectedColorHex: colorHex,
+                                english: english,
+                                onIconSelected: (k) =>
+                                    setSheet(() => iconKey = k),
+                                onColorSelected: (c) =>
+                                    setSheet(() => colorHex = c),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const Key('custom-quest-save'),
+                          onPressed: () {
+                            if (!formKey.currentState!.validate()) return;
+                            Navigator.pop(sheetCtx, true);
+                          },
+                          child: Text(english ? 'Save quest' : 'ذخیره مأموریت'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+    final target = (int.tryParse(targetCtrl.text.trim()) ?? 3).clamp(1, 999);
+    final xp = (int.tryParse(xpCtrl.text.trim()) ?? 40).clamp(5, 1000);
+    final current = ((existing?['current'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      target,
+    );
+    final payload = {
+      'id': existing?['id'] ?? const Uuid().v4(),
+      'title': titleCtrl.text.trim(),
+      'subtitle': subCtrl.text.trim(),
+      'target': target,
+      'current': current,
+      'xp': xp,
+      'icon': iconKey,
+      'color': colorHex,
+      'completed': current >= target,
+    };
+
+    final nextRows = existing == null
+        ? [...rows, payload]
+        : rows.map((r) => r['id'] == existing['id'] ? payload : r).toList();
+    await _saveToolRecords(ref, 'tools.customQuests', nextRows);
+  }
+}
+
+class _CustomQuestCard extends StatelessWidget {
+  const _CustomQuestCard({
+    required this.quest,
+    required this.english,
+    required this.onIncrement,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final QuestItem quest;
+  final bool english;
+  final VoidCallback onIncrement;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (quest.current / quest.target).clamp(0.0, 1.0);
+    final muted = AppColors.mutedOf(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: quest.completed
+              ? quest.color.withValues(alpha: .5)
+              : Theme.of(context).dividerColor,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: quest.color.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(quest.icon, color: quest.color, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      quest.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      quest.subtitle,
+                      style: TextStyle(color: muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              MiniCapsuleBadge(
+                label: quest.completed
+                    ? (english ? 'Done' : 'تکمیل شد')
+                    : '+${english ? quest.xp : faDigits(quest.xp)} XP',
+                color: quest.completed
+                    ? quest.color
+                    : AppColors.amberOf(context),
+                icon: quest.completed
+                    ? Icons.check_circle_rounded
+                    : Icons.bolt_rounded,
+              ),
+              IconButton(
+                tooltip: english ? 'Edit' : 'ویرایش',
+                onPressed: onEdit,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.edit_outlined, size: 17, color: muted),
+              ),
+              IconButton(
+                tooltip: english ? 'Delete' : 'حذف',
+                onPressed: onDelete,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.delete_outline, size: 17, color: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 6,
+                    color: quest.color,
+                    backgroundColor: quest.color.withValues(alpha: .14),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                english
+                    ? '${quest.current}/${quest.target}'
+                    : '${faDigits(quest.current)}/${faDigits(quest.target)}',
+                style: TextStyle(
+                  color: quest.completed ? quest.color : muted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (!quest.completed)
+                FilledButton.tonal(
+                  key: Key('custom-quest-inc-${quest.id}'),
+                  onPressed: onIncrement,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: const Text('+1'),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -885,15 +1497,71 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
   Jalali month = Jalali.now(), selected = Jalali.now();
   @override
   Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
     final primary = Theme.of(context).colorScheme.primary;
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
+    final red = AppColors.redOf(context);
+    final muted = AppColors.mutedOf(context);
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+    final weeklySlots = parseWeeklySlots(prefs);
+    final weeklyExceptions = parseWeeklyExceptions(prefs);
+
     final first = month.copy(day: 1).toDateTime(),
         offset = (first.weekday + 1) % 7,
         length = month.monthLength;
+    final selectedDate = selected.toDateTime();
+    final selectedIso = weeklyDateIso(selectedDate);
+    final selectedDayIdx = jalaliDayIndex(selectedDate);
+    final daySlots = weeklySlots
+        .where((s) => s.dayIndex == selectedDayIdx)
+        .toList()
+      ..sort((a, b) => a.startTime.compareTo(b.startTime));
+    final dayException = weeklyExceptions
+        .where((e) => e.date == selectedIso && e.slotId == null)
+        .firstOrNull;
+
     return PageFrame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          InkWell(
+            key: const Key('calendar-open-weekly-map'),
+            onTap: () => openFeaturePage(context, ref, 'weeklyMap'),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: .10),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: primary.withValues(alpha: .28)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.view_week_rounded, color: primary, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      english
+                          ? 'Open Weekly Study Map'
+                          : 'باز کردن نقشه هفتگی برنامه',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    english
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded,
+                    color: primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(
             children: [
               IconButton(
@@ -957,6 +1625,8 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                             value.year == selected.year &&
                             value.month == selected.month &&
                             value.day == selected.day;
+                    final dayIso = weeklyDateIso(value.toDateTime());
+                    final hasEx = weeklyExceptions.any((e) => e.date == dayIso);
                     return InkWell(
                       onTap: () => setState(() => selected = value),
                       child: Container(
@@ -965,13 +1635,28 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                           color: active ? primary : null,
                           shape: BoxShape.circle,
                         ),
-                        child: Text(
-                          faDigits(day),
-                          style: TextStyle(
-                            color: active
-                                ? onPrimary
-                                : Theme.of(context).colorScheme.onSurface,
-                          ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              faDigits(day),
+                              style: TextStyle(
+                                color: active
+                                    ? onPrimary
+                                    : Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                            if (hasEx)
+                              Container(
+                                width: 5,
+                                height: 5,
+                                margin: const EdgeInsets.only(top: 1),
+                                decoration: BoxDecoration(
+                                  color: active ? onPrimary : red,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     );
@@ -981,8 +1666,76 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
             ),
           ),
           SectionTitle(
-            'برنامه انتخاب‌شده',
-            action: '+ کار جدید',
+            english ? 'Weekly schedule' : 'برنامه نقشه هفتگی این روز',
+            action: dayException != null
+                ? (english ? 'Remove exception' : 'حذف استثنا')
+                : (english ? '+ Exception' : '+ ثبت استثنا'),
+            onTap: () async {
+              if (dayException != null) {
+                await saveWeeklyExceptions(
+                  ref,
+                  weeklyExceptions
+                      .where((e) => e.id != dayException.id)
+                      .toList(),
+                );
+              } else {
+                await saveWeeklyExceptions(ref, [
+                  ...weeklyExceptions,
+                  WeeklyException(
+                    id: const Uuid().v4(),
+                    date: selectedIso,
+                    reason: english
+                        ? 'Day off / exception'
+                        : 'کلاس تعطیل است / استثنا',
+                  ),
+                ]);
+              }
+            },
+          ),
+          if (dayException != null)
+            InfoTile(
+              icon: Icons.event_busy_rounded,
+              title: english ? 'Day exception active' : 'استثنا برای این روز فعال است',
+              subtitle: dayException.reason,
+              color: red,
+            ),
+          if (daySlots.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                english
+                    ? 'No weekly map slots for this weekday.'
+                    : 'برنامه ثابتی در نقشه هفتگی برای این روز ثبت نشده.',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            )
+          else
+            Column(
+              children: daySlots.map((slot) {
+                final slotEx =
+                    dayException != null ||
+                    weeklyExceptions.any(
+                      (e) => e.date == selectedIso && e.slotId == slot.id,
+                    );
+                final slotColor = slotEx ? red : resolveColorByHex(slot.color);
+                final slotIcon = resolveIconByKey(slot.icon);
+                return InfoTile(
+                  icon: slotIcon,
+                  title: slotEx ? '${slot.title} (استثنا)' : slot.title,
+                  subtitle: slot.slotType == 'fullDay'
+                      ? (english ? 'Full day' : 'تمام روز')
+                      : slot.slotType == 'routine'
+                      ? (english ? 'Daily routine' : 'روتین روزانه')
+                      : (english
+                            ? '${slot.startTime}–${slot.endTime}'
+                            : '${faDigits(slot.startTime)}–${faDigits(slot.endTime)}'),
+                  color: slotColor,
+                );
+              }).toList(),
+            ),
+          SectionTitle(
+            english ? 'Tasks for selected day' : 'برنامه انتخاب‌شده',
+            action: english ? '+ New task' : '+ کار جدید',
             onTap: () => _calendarTask(context),
           ),
           ref
@@ -1089,12 +1842,70 @@ Color _parseProjectColor(String hex, Color fallback) {
   return fallback;
 }
 
+typedef _ProjectMilestone = ({String id, String title, bool done});
+typedef _ProjectMeta = ({String status, List<_ProjectMilestone> milestones});
+
+_ProjectMeta _parseProjectMeta(List<AppPreference> prefs, String projectId) {
+  final key = 'project.meta:$projectId';
+  for (final pref in prefs) {
+    if (pref.key == key && pref.value.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(pref.value) as Map<String, dynamic>;
+        final status = '${decoded['status'] ?? 'planning'}';
+        final rawList = decoded['milestones'] as List? ?? const [];
+        final milestones = rawList
+            .whereType<Map>()
+            .map(
+              (m) => (
+                id: '${m['id'] ?? ''}',
+                title: '${m['title'] ?? ''}',
+                done: m['done'] == true,
+              ),
+            )
+            .where((m) => m.title.trim().isNotEmpty)
+            .toList();
+        return (status: status, milestones: milestones);
+      } catch (_) {
+        return (status: 'planning', milestones: const <_ProjectMilestone>[]);
+      }
+    }
+  }
+  return (status: 'planning', milestones: const <_ProjectMilestone>[]);
+}
+
+Future<void> _saveProjectMeta(
+  WidgetRef ref,
+  String projectId,
+  _ProjectMeta meta,
+) async {
+  await ref
+      .read(databaseProvider)
+      .savePreference(
+        'project.meta:$projectId',
+        jsonEncode({
+          'status': meta.status,
+          'milestones': meta.milestones
+              .map((m) => {'id': m.id, 'title': m.title, 'done': m.done})
+              .toList(),
+        }),
+      );
+}
+
+String _projectStatusLabel(String status, {bool english = false}) => switch (status) {
+  'in_progress' => english ? 'In progress' : 'در حال انجام',
+  'completed' => english ? 'Completed' : 'تکمیل‌شده',
+  _ => english ? 'Planning' : 'برنامه‌ریزی',
+};
+
 class ProjectsPage extends ConsumerWidget {
   const ProjectsPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final english = ref.watch(languageProvider);
     final tasks = ref.watch(tasksProvider).asData?.value ?? const <Task>[];
+    final sessions =
+        ref.watch(_allStudySessionsProvider).asData?.value ??
+        const <StudySession>[];
     final prefs =
         ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
     final taskConfigs = <String, TaskConfigData>{
@@ -1153,12 +1964,37 @@ class ProjectsPage extends ConsumerWidget {
                           final completedCount = linked
                               .where((t) => t.completed)
                               .length;
+                          final meta = _parseProjectMeta(prefs, item.id);
+                          final nameLower = item.name.trim().toLowerCase();
+                          final linkedCats = linked
+                              .map((t) => t.category.trim().toLowerCase())
+                              .toSet();
+                          final studyMinutes = sessions
+                              .where((s) {
+                                final sub = s.subject.trim().toLowerCase();
+                                return sub == nameLower ||
+                                    linkedCats.contains(sub);
+                              })
+                              .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+
                           return _ProjectTile(
                             project: item,
                             totalTasks: linked.length,
                             completedTasks: completedCount,
+                            status: meta.status,
+                            totalMilestones: meta.milestones.length,
+                            completedMilestones: meta.milestones
+                                .where((m) => m.done)
+                                .length,
+                            studyMinutes: studyMinutes,
                             english: english,
-                            onTap: () => _edit(context, ref, item),
+                            onTap: () => _openDetail(
+                              context,
+                              ref,
+                              item,
+                              linkedTasks: linked,
+                              studyMinutes: studyMinutes,
+                            ),
                             onDelete: () => ref
                                 .read(databaseProvider)
                                 .softDeleteProject(item.id),
@@ -1175,6 +2011,351 @@ class ProjectsPage extends ConsumerWidget {
     );
   }
 
+  static Future<void> _openDetail(
+    BuildContext context,
+    WidgetRef ref,
+    Project project, {
+    required List<Task> linkedTasks,
+    required int studyMinutes,
+  }) async {
+    final milestoneCtrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _DialogControllers(
+        controllers: [milestoneCtrl],
+        child: Consumer(
+          builder: (ctx, modalRef, _) {
+            final english = modalRef.watch(languageProvider);
+            final prefs =
+                modalRef.watch(preferencesProvider).asData?.value ??
+                const <AppPreference>[];
+            final meta = _parseProjectMeta(prefs, project.id);
+            final accent = _parseProjectColor(
+              project.color,
+              Theme.of(ctx).colorScheme.primary,
+            );
+            final muted = AppColors.mutedOf(ctx);
+            final doneMilestones = meta.milestones.where((m) => m.done).length;
+            final progress = meta.milestones.isEmpty
+                ? 0.0
+                : doneMilestones / meta.milestones.length;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
+                ),
+                child: Material(
+                  color: Theme.of(ctx).colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Theme.of(ctx).dividerColor,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 12, 8),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: .15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.folder_copy_rounded,
+                                color: accent,
+                                size: 19,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                project.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: const Key('project-detail-edit'),
+                              tooltip: english ? 'Edit project' : 'ویرایش پروژه',
+                              onPressed: () {
+                                Navigator.pop(sheetCtx);
+                                _edit(context, ref, project);
+                              },
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(sheetCtx),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (project.description.trim().isNotEmpty) ...[
+                                Text(
+                                  project.description,
+                                  style: TextStyle(color: muted, fontSize: 12.5),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              Text(
+                                english ? 'Status' : 'وضعیت پروژه',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  for (final st in const [
+                                    'planning',
+                                    'in_progress',
+                                    'completed',
+                                  ])
+                                    ChoiceChip(
+                                      key: Key('project-status-$st'),
+                                      label: Text(
+                                        _projectStatusLabel(
+                                          st,
+                                          english: english,
+                                        ),
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                      selected: meta.status == st,
+                                      onSelected: (_) => _saveProjectMeta(
+                                        modalRef,
+                                        project.id,
+                                        (
+                                          status: st,
+                                          milestones: meta.milestones,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: InfoTile(
+                                      icon: Icons.schedule_rounded,
+                                      title: english
+                                          ? '$studyMinutes min'
+                                          : '${faDigits(studyMinutes)} دقیقه',
+                                      subtitle: english
+                                          ? 'Linked study time'
+                                          : 'زمان مطالعه مرتبط',
+                                      color: accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: InfoTile(
+                                      icon: Icons.checklist_rounded,
+                                      title: english
+                                          ? '${linkedTasks.where((t) => t.completed).length}/${linkedTasks.length}'
+                                          : '${faDigits(linkedTasks.where((t) => t.completed).length)}/${faDigits(linkedTasks.length)}',
+                                      subtitle: english
+                                          ? 'Linked tasks'
+                                          : 'کارهای مرتبط',
+                                      color: AppColors.blueOf(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Text(
+                                    english
+                                        ? 'Milestones'
+                                        : 'گام‌ها و زیرکارهای پروژه',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    english
+                                        ? '$doneMilestones/${meta.milestones.length}'
+                                        : '${faDigits(doneMilestones)}/${faDigits(meta.milestones.length)}',
+                                    style: TextStyle(
+                                      color: accent,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(
+                                  value: progress,
+                                  minHeight: 6,
+                                  color: accent,
+                                  backgroundColor: accent.withValues(alpha: .14),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      key: const Key('project-milestone-input'),
+                                      controller: milestoneCtrl,
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        hintText: english
+                                            ? 'Add milestone...'
+                                            : 'افزودن گام جدید...',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    key: const Key('project-milestone-add'),
+                                    onPressed: () async {
+                                      final title = milestoneCtrl.text.trim();
+                                      if (title.isEmpty) return;
+                                      milestoneCtrl.clear();
+                                      await _saveProjectMeta(
+                                        modalRef,
+                                        project.id,
+                                        (
+                                          status: meta.status,
+                                          milestones: [
+                                            ...meta.milestones,
+                                            (
+                                              id: const Uuid().v4(),
+                                              title: title,
+                                              done: false,
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                    child: Text(english ? 'Add' : 'افزودن'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              if (meta.milestones.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    english
+                                        ? 'No milestones yet. Add one above!'
+                                        : 'هنوز گامی ثبت نشده؛ از بالا اضافه کن.',
+                                    style: TextStyle(color: muted, fontSize: 12),
+                                  ),
+                                )
+                              else
+                                for (final m in meta.milestones)
+                                  CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    value: m.done,
+                                    activeColor: accent,
+                                    title: Text(
+                                      m.title,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        decoration: m.done
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                        color: m.done ? muted : null,
+                                      ),
+                                    ),
+                                    secondary: IconButton(
+                                      onPressed: () => _saveProjectMeta(
+                                        modalRef,
+                                        project.id,
+                                        (
+                                          status: meta.status,
+                                          milestones: meta.milestones
+                                              .where((item) => item.id != m.id)
+                                              .toList(),
+                                        ),
+                                      ),
+                                      icon: Icon(
+                                        Icons.delete_outline,
+                                        size: 18,
+                                        color: muted,
+                                      ),
+                                    ),
+                                    onChanged: (val) => _saveProjectMeta(
+                                      modalRef,
+                                      project.id,
+                                      (
+                                        status: meta.status,
+                                        milestones: meta.milestones
+                                            .map(
+                                              (item) => item.id == m.id
+                                                  ? (
+                                                      id: item.id,
+                                                      title: item.title,
+                                                      done: val == true,
+                                                    )
+                                                  : item,
+                                            )
+                                            .toList(),
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   static Future<void> _edit(
     BuildContext context,
     WidgetRef ref, [
@@ -1185,6 +2366,7 @@ class ProjectsPage extends ConsumerWidget {
         description = TextEditingController(text: existing?.description ?? '');
     var selectedColor = existing?.color ?? _projectColorPresets.first;
     DateTime? deadline = existing?.deadline;
+    var templateMilestones = const <String>[];
     final formKey = GlobalKey<FormState>();
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -1200,17 +2382,17 @@ class ProjectsPage extends ConsumerWidget {
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
-              child: Container(
+              child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.85,
                 ),
-                decoration: BoxDecoration(
+                child: Material(
                   color: Theme.of(context).colorScheme.surface,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(26),
                   ),
-                ),
-                child: SafeArea(
+                  clipBehavior: Clip.antiAlias,
+                  child: SafeArea(
                   top: false,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1258,6 +2440,106 @@ class ProjectsPage extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (existing == null) ...[
+                                  Text(
+                                    english ? 'Quick templates' : 'الگوهای آماده',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final tpl in [
+                                        (
+                                          key: 'exam',
+                                          label: english
+                                              ? 'Exam Review'
+                                              : 'جمع‌بندی آزمون',
+                                          desc: english
+                                              ? 'Review summaries, timed tests, and error analysis.'
+                                              : 'مرور خلاصه‌ها، تست زمان‌دار و تحلیل آزمون.',
+                                          color: '#6366F1',
+                                          milestones: english
+                                              ? [
+                                                  'Review key notes',
+                                                  'Timed practice test',
+                                                  'Analyze mistakes',
+                                                ]
+                                              : [
+                                                  'مرور خلاصه‌ها',
+                                                  'تست زمان‌دار',
+                                                  'تحلیل آزمون',
+                                                ],
+                                        ),
+                                        (
+                                          key: 'course',
+                                          label: english
+                                              ? 'Course Project'
+                                              : 'پروژه درسی',
+                                          desc: english
+                                              ? 'Research, build, and finalize deliverable.'
+                                              : 'جمع‌آوری منابع، اجرا و بازبینی نهایی.',
+                                          color: '#10B981',
+                                          milestones: english
+                                              ? [
+                                                  'Gather references',
+                                                  'Draft & build',
+                                                  'Final review',
+                                                ]
+                                              : [
+                                                  'جمع‌آوری منابع',
+                                                  'اجرا و تدوین',
+                                                  'بازبینی نهایی',
+                                                ],
+                                        ),
+                                        (
+                                          key: 'book',
+                                          label: english
+                                              ? 'Book Study'
+                                              : 'مطالعه کتاب',
+                                          desc: english
+                                              ? 'Read chapters and summarize key takeaways.'
+                                              : 'مطالعه فصل‌ها و خلاصه‌نویسی نکات مهم.',
+                                          color: '#F59E0B',
+                                          milestones: english
+                                              ? [
+                                                  'First chapters',
+                                                  'Summarize highlights',
+                                                  'Final recap',
+                                                ]
+                                              : [
+                                                  'فصل‌های اول تا سوم',
+                                                  'خلاصه‌نویسی نکات',
+                                                  'مرور پایانی',
+                                                ],
+                                        ),
+                                      ])
+                                        ActionChip(
+                                          key: Key('project-template-${tpl.key}'),
+                                          avatar: const Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: 15,
+                                          ),
+                                          label: Text(
+                                            tpl.label,
+                                            style: const TextStyle(fontSize: 11.5),
+                                          ),
+                                          onPressed: () => setSheet(() {
+                                            name.text = tpl.label;
+                                            description.text = tpl.desc;
+                                            selectedColor = tpl.color;
+                                            templateMilestones = tpl.milestones;
+                                          }),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 TextFormField(
                                   key: const Key('project-name'),
                                   controller: name,
@@ -1420,6 +2702,7 @@ class ProjectsPage extends ConsumerWidget {
                   ),
                 ),
               ),
+              ),
             );
           },
         ),
@@ -1430,17 +2713,31 @@ class ProjectsPage extends ConsumerWidget {
     if (saved == true) {
       final db = ref.read(databaseProvider);
       if (existing == null) {
+        final newId = const Uuid().v4();
         await db
             .into(db.projects)
             .insert(
               ProjectsCompanion.insert(
-                id: const Uuid().v4(),
+                id: newId,
                 name: nameText,
                 description: Value(descriptionText),
                 color: Value(selectedColor),
                 deadline: Value(deadline),
               ),
             );
+        if (templateMilestones.isNotEmpty) {
+          await _saveProjectMeta(
+            ref,
+            newId,
+            (
+              status: 'planning',
+              milestones: [
+                for (final m in templateMilestones)
+                  (id: const Uuid().v4(), title: m, done: false),
+              ],
+            ),
+          );
+        }
       } else {
         await (db.update(
           db.projects,
@@ -1638,6 +2935,10 @@ class _ProjectTile extends StatelessWidget {
     this.onTap,
     this.totalTasks = 0,
     this.completedTasks = 0,
+    this.status = 'planning',
+    this.totalMilestones = 0,
+    this.completedMilestones = 0,
+    this.studyMinutes = 0,
     this.english = false,
   });
   final Project project;
@@ -1645,6 +2946,10 @@ class _ProjectTile extends StatelessWidget {
   final VoidCallback? onTap;
   final int totalTasks;
   final int completedTasks;
+  final String status;
+  final int totalMilestones;
+  final int completedMilestones;
+  final int studyMinutes;
   final bool english;
 
   String _deadlineLabel(DateTime deadline) {
@@ -1770,12 +3075,40 @@ class _ProjectTile extends StatelessWidget {
                           runSpacing: 6,
                           children: [
                             MiniCapsuleBadge(
+                              label: _projectStatusLabel(
+                                status,
+                                english: english,
+                              ),
+                              color: status == 'completed'
+                                  ? Theme.of(context).colorScheme.primary
+                                  : status == 'in_progress'
+                                  ? AppColors.blueOf(context)
+                                  : muted,
+                              icon: Icons.flag_rounded,
+                            ),
+                            MiniCapsuleBadge(
                               label: english
                                   ? '$completedTasks/$totalTasks tasks'
                                   : '${faDigits(completedTasks)}/${faDigits(totalTasks)} کار',
                               color: accent,
                               icon: Icons.checklist_rounded,
                             ),
+                            if (totalMilestones > 0)
+                              MiniCapsuleBadge(
+                                label: english
+                                    ? '$completedMilestones/$totalMilestones steps'
+                                    : '${faDigits(completedMilestones)}/${faDigits(totalMilestones)} گام',
+                                color: AppColors.purpleOf(context),
+                                icon: Icons.linear_scale_rounded,
+                              ),
+                            if (studyMinutes > 0)
+                              MiniCapsuleBadge(
+                                label: english
+                                    ? '${studyMinutes}m study'
+                                    : '${faDigits(studyMinutes)} دقیقه مطالعه',
+                                color: AppColors.blueOf(context),
+                                icon: Icons.schedule_rounded,
+                              ),
                             if (project.deadline != null)
                               MiniCapsuleBadge(
                                 label: _deadlineLabel(project.deadline!),
@@ -4760,6 +6093,174 @@ class _HabitsPanel extends ConsumerWidget {
     return count;
   }
 
+  Future<void> _openHabitSheet(
+    BuildContext context,
+    WidgetRef ref,
+    List<Map<String, dynamic>> rows,
+    bool english, {
+    Map<String, dynamic>? existing,
+  }) async {
+    final titleCtrl = TextEditingController(
+      text: '${existing?['title'] ?? ''}',
+    );
+    var iconKey = '${existing?['icon'] ?? 'fire'}';
+    var colorHex = '${existing?['color'] ?? '#10B981'}';
+    final formKey = GlobalKey<FormState>();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _DialogControllers(
+        controllers: [titleCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+              ),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(26),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).dividerColor,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              existing == null
+                                  ? (english ? 'New habit' : 'عادت جدید')
+                                  : (english ? 'Edit habit' : 'ویرایش عادت'),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(sheetCtx, false),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                        child: Form(
+                          key: formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextFormField(
+                                key: const Key('tool-field-title'),
+                                controller: titleCtrl,
+                                maxLength: 60,
+                                decoration: InputDecoration(
+                                  labelText: english
+                                      ? 'Habit name'
+                                      : 'نام عادت',
+                                ),
+                                validator: (v) =>
+                                    v == null || v.trim().isEmpty
+                                    ? (english
+                                          ? 'Enter a habit name'
+                                          : 'نام عادت را وارد کن')
+                                    : null,
+                              ),
+                              const SizedBox(height: 12),
+                              IconColorPickerInline(
+                                selectedIconKey: iconKey,
+                                selectedColorHex: colorHex,
+                                english: english,
+                                onIconSelected: (k) =>
+                                    setSheet(() => iconKey = k),
+                                onColorSelected: (c) =>
+                                    setSheet(() => colorHex = c),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const Key('tool-save'),
+                          onPressed: () {
+                            if (!formKey.currentState!.validate()) return;
+                            Navigator.pop(sheetCtx, true);
+                          },
+                          child: Text(english ? 'Save' : 'ذخیره'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+    final cleanTitle = titleCtrl.text.trim();
+    if (existing == null) {
+      await _saveToolRecords(ref, 'tools.habits', [
+        ...rows,
+        {
+          'id': const Uuid().v4(),
+          'title': cleanTitle,
+          'icon': iconKey,
+          'color': colorHex,
+          'days': <String>[],
+        },
+      ]);
+    } else {
+      await _saveToolRecords(
+        ref,
+        'tools.habits',
+        rows
+            .map(
+              (r) => r['id'] == existing['id']
+                  ? {
+                      ...r,
+                      'title': cleanTitle,
+                      'icon': iconKey,
+                      'color': colorHex,
+                    }
+                  : r,
+            )
+            .toList(),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final english = ref.watch(languageProvider);
@@ -4780,23 +6281,7 @@ class _HabitsPanel extends ConsumerWidget {
         children: [
           OutlinedButton.icon(
             key: const Key('add-habit'),
-            onPressed: () async {
-              final values = await _toolForm(
-                context,
-                title: english ? 'New habit' : 'عادت جدید',
-                fields: [('title', english ? 'Habit name' : 'نام عادت')],
-                english: english,
-              );
-              if (values == null) return;
-              await _saveToolRecords(ref, 'tools.habits', [
-                ...rows,
-                {
-                  'id': const Uuid().v4(),
-                  'title': values['title'],
-                  'days': <String>[],
-                },
-              ]);
-            },
+            onPressed: () => _openHabitSheet(context, ref, rows, english),
             icon: const Icon(Icons.add, size: 17),
             label: Text(english ? 'New habit' : 'عادت جدید'),
           ),
@@ -4817,19 +6302,29 @@ class _HabitsPanel extends ConsumerWidget {
                 .toSet();
             final doneToday = days.contains(today);
             final streak = _habitStreak(days, now);
-            final accent = doneToday ? primary : AppColors.amberOf(context);
+            final customColor = resolveColorByHex(
+              row['color'] as String?,
+              fallback: doneToday ? primary : AppColors.amberOf(context),
+            );
+            final customIcon = resolveIconByKey(
+              row['icon'] as String?,
+              fallback: streak > 0 || doneToday
+                  ? Icons.local_fire_department_rounded
+                  : Icons.auto_awesome_rounded,
+            );
+            final accent = customColor;
             return AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               margin: const EdgeInsets.only(bottom: 9),
               padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
               decoration: BoxDecoration(
                 color: doneToday
-                    ? primary.withValues(alpha: .06)
+                    ? accent.withValues(alpha: .07)
                     : Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: doneToday
-                      ? primary.withValues(alpha: .42)
+                      ? accent.withValues(alpha: .46)
                       : Theme.of(context).dividerColor,
                 ),
               ),
@@ -4838,19 +6333,21 @@ class _HabitsPanel extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: .14),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Icon(
-                          streak > 0 || doneToday
-                              ? Icons.local_fire_department_rounded
-                              : Icons.auto_awesome_rounded,
-                          color: accent,
-                          size: 19,
+                      AnimatedScale(
+                        scale: doneToday ? 1.08 : 1.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: .15),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Icon(
+                            customIcon,
+                            color: accent,
+                            size: 19,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -4877,7 +6374,7 @@ class _HabitsPanel extends ConsumerWidget {
                       ),
                       Checkbox(
                         value: doneToday,
-                        activeColor: primary,
+                        activeColor: accent,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -4901,9 +6398,26 @@ class _HabitsPanel extends ConsumerWidget {
                         },
                       ),
                       IconButton(
+                        tooltip: english ? 'Edit habit' : 'ویرایش عادت',
+                        onPressed: () => _openHabitSheet(
+                          context,
+                          ref,
+                          rows,
+                          english,
+                          existing: row,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 17,
+                          color: muted,
+                        ),
+                      ),
+                      IconButton(
                         tooltip: 'انتقال عادت به سطل زباله',
                         onPressed: () =>
                             _trashToolRecord(ref, 'tools.habits', row, rows),
+                        visualDensity: VisualDensity.compact,
                         icon: Icon(
                           Icons.delete_outline,
                           size: 18,

@@ -14,6 +14,7 @@ import 'data/repositories/providers.dart';
 import 'features/feature_pages.dart';
 import 'features/online/account_page.dart';
 import 'features/online/profile_setup_page.dart';
+import 'data/online/cloud_sync_service.dart';
 import 'data/online/online_backend.dart';
 
 void main() {
@@ -93,8 +94,12 @@ class _SessionGateState extends ConsumerState<SessionGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _alarmCheck != null) {
-      _checkAlarm();
+    if (state == AppLifecycleState.resumed) {
+      if (_alarmCheck != null) _checkAlarm();
+      final user = ref.read(cloudUserProvider).asData?.value;
+      if ((user != null && user.isOffline) || _offlineTools) {
+        ref.invalidate(cloudUserProvider);
+      }
     }
   }
 
@@ -160,6 +165,21 @@ class _SessionGateState extends ConsumerState<SessionGate>
     );
   }
 
+  String? _lastSyncedUserId;
+
+  void _triggerBackgroundSync(CloudUser? user) {
+    if (user == null || user.isOffline || _lastSyncedUserId == user.id) return;
+    final syncService = ref.read(cloudSyncServiceProvider);
+    if (syncService == null) return;
+    _lastSyncedUserId = user.id;
+    unawaited(
+      syncService.syncNow(user).catchError((_) {
+        _lastSyncedUserId = null;
+        return const SyncResult(pushed: 0, pulled: 0, skippedOffline: true);
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // A scheduled ringing alarm must remain dismissible even while signed out or offline.
@@ -167,6 +187,7 @@ class _SessionGateState extends ConsumerState<SessionGate>
     if (ref.watch(onlineBackendProvider) == null) return const AppShell();
     final session = ref.watch(cloudUserProvider);
     final user = session.asData?.value;
+    _triggerBackgroundSync(user);
     // Keep observing authentication while using offline tools, so a subsequent
     // successful sign-in still requires its own complete account profile.
     if (_offlineTools && (user == null || user.isOffline)) {

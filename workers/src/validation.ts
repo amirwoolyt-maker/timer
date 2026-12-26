@@ -7,6 +7,7 @@ export const VALID_COLLECTIONS = new Set([
   'comments',
   'likes',
   'rooms',
+  'members',
   'messages',
   'scores',
   'reports',
@@ -116,7 +117,7 @@ export function validateEntryPayloadSync(params: {
       throw new ValidationError('Score must be an integer');
     }
     const minutes = Number.parseInt(cleanBody, 10);
-    if (minutes < 1 || minutes > MAX_SCORE_MINUTES) {
+    if (minutes < 0 || minutes > MAX_SCORE_MINUTES) {
       throw new ValidationError('Score out of 7-day range');
     }
     return {
@@ -135,6 +136,17 @@ export function validateEntryPayloadSync(params: {
     }
     return {
       body: '',
+      parentId: cleanParent,
+      title: cleanTitle,
+    };
+  }
+
+  if (collection === 'members') {
+    if (!cleanParent) {
+      throw new ValidationError('members requires parentId');
+    }
+    return {
+      body: maskProfanity(cleanBody.slice(0, 200)),
       parentId: cleanParent,
       title: cleanTitle,
     };
@@ -176,7 +188,7 @@ export async function resolveEntryId(params: {
   const { collection, ownerId, parentId, body, requestedId } = params;
   const cleanRequested = (requestedId ?? '').trim();
 
-  if (collection === 'likes') {
+  if (collection === 'likes' || collection === 'members') {
     return deterministicPairId(ownerId, parentId.trim());
   }
 

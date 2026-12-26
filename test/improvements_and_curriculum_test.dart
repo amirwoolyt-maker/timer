@@ -36,7 +36,7 @@ Widget _wrapPage(
     databaseProvider.overrideWithValue(db),
     darkModeProvider.overrideWith((ref) => dark),
     languageProvider.overrideWith((ref) => english),
-    if (backend != null) onlineBackendProvider.overrideWithValue(backend),
+    onlineBackendProvider.overrideWithValue(backend),
   ],
   child: MaterialApp(
     theme: buildAppTheme(dark: dark, scene: AppScene.kawaii),
@@ -232,6 +232,8 @@ void main() {
       await _flush(tester);
 
       // Complete original task -> creates 1st child occurrence.
+      await tester.ensureVisible(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).first);
       await _flush(tester);
 
@@ -243,8 +245,12 @@ void main() {
       // Soft-delete child occurrence, uncheck root, re-check root -> creates fresh child!
       await tester.runAsync(() => db.softDeleteTask(child.id));
       await _flush(tester);
+      await tester.ensureVisible(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).first);
       await _flush(tester);
+      await tester.ensureVisible(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).first);
       await _flush(tester);
 

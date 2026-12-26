@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rahyar/core/state/app_state.dart';
 import 'package:rahyar/data/local/app_database.dart';
+import 'package:rahyar/data/online/online_backend.dart';
 import 'package:rahyar/data/repositories/providers.dart';
 import 'package:rahyar/features/feature_pages.dart';
 import 'package:rahyar/main.dart';
@@ -32,6 +33,7 @@ Future<void> mountApp(
       overrides: [
         databaseProvider.overrideWith((ref) => database),
         languageProvider.overrideWith((ref) => english),
+        onlineBackendProvider.overrideWithValue(null),
       ],
       child: const RahyarApp(),
     ),

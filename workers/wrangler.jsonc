@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rahyar-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-26",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rahyar-db",
+      "database_id": "a04f3bb2-2788-4266-82cb-773cd2fd37a2",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

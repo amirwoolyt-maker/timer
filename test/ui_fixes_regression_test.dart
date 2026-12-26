@@ -291,7 +291,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            onlineBackendProvider.overrideWithValue(null),
+          ],
           child: MaterialApp(
             theme: buildAppTheme(dark: true),
             home: const Scaffold(
@@ -406,7 +409,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            onlineBackendProvider.overrideWithValue(null),
+          ],
           child: const RahyarApp(),
         ),
       );
@@ -465,7 +471,10 @@ void main() {
       tester.view.padding = const FakeViewPadding(bottom: 48);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            onlineBackendProvider.overrideWithValue(null),
+          ],
           child: const RahyarApp(),
         ),
       );
@@ -540,7 +549,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            onlineBackendProvider.overrideWithValue(null),
+          ],
           child: const RahyarApp(),
         ),
       );

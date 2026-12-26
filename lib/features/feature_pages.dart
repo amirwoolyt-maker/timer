@@ -90,6 +90,7 @@ class _DialogControllersState extends State<_DialogControllers> {
 
 const featureTitles = <String, String>{
   'dashboard': 'داشبورد آمار',
+  'quests': 'مأموریت‌ها و عادت‌ها',
   'calendar': 'تقویم جلالی',
   'studyTimer': 'تایمر درس',
   'league': 'مطالعهٔ همراهان',
@@ -110,6 +111,7 @@ const featureTitles = <String, String>{
 
 const featureTitlesEn = <String, String>{
   'dashboard': 'Progress dashboard',
+  'quests': 'Quests & habits',
   'calendar': 'Jalali calendar',
   'studyTimer': 'Study timer',
   'league': 'Study league',
@@ -127,6 +129,56 @@ const featureTitlesEn = <String, String>{
   'profile': 'Profile',
   'account': 'Account',
 };
+
+typedef TaskConfigData = ({List<String> tags, String repeat, String? projectId});
+
+List<String> parseTaskTags(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  final seen = <String>{};
+  final result = <String>[];
+  for (final part in raw.split(RegExp(r'[,،\n]'))) {
+    final clean = part.trim();
+    if (clean.isNotEmpty && seen.add(clean)) {
+      result.add(clean);
+    }
+  }
+  return result;
+}
+
+TaskConfigData parseTaskConfig(List<AppPreference> prefs, String taskId) {
+  final key = 'taskConfig:$taskId';
+  for (final pref in prefs) {
+    if (pref.key == key) {
+      try {
+        final data = jsonDecode(pref.value) as Map<String, dynamic>;
+        final repeat = data['repeat'] as String? ?? 'none';
+        final rawProject = (data['projectId'] as String? ?? '').trim();
+        return (
+          tags: parseTaskTags(data['tags'] as String?),
+          repeat: repeat.isEmpty ? 'none' : repeat,
+          projectId: rawProject.isEmpty ? null : rawProject,
+        );
+      } catch (_) {
+        return (tags: const <String>[], repeat: 'none', projectId: null);
+      }
+    }
+  }
+  return (tags: const <String>[], repeat: 'none', projectId: null);
+}
+
+void openFeaturePage(BuildContext context, WidgetRef ref, String feature) {
+  final english = ref.read(languageProvider);
+  final title =
+      (english ? featureTitlesEn[feature] : featureTitles[feature]) ?? '';
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => SceneScaffold(
+        title: title,
+        body: FeaturePage(feature: feature),
+      ),
+    ),
+  );
+}
 
 int calculateActivityStreak(
   List<Task> tasks,

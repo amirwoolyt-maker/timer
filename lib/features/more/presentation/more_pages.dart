@@ -119,7 +119,72 @@ class MoreGrid extends ConsumerWidget {
                 : 'هر چیزی که برای ساختن یک روز بهتر لازم داری.',
             style: TextStyle(color: muted, fontSize: 12),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          InkWell(
+            key: const Key('more-quests-card'),
+            onTap: () => onSelect('quests'),
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    primary.withValues(alpha: .14),
+                    AppColors.purpleOf(context).withValues(alpha: .10),
+                  ],
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: AppColors.purpleOf(context).withValues(alpha: .28),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.purpleOf(context).withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.emoji_events_rounded,
+                      color: AppColors.purpleOf(context),
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          english
+                              ? 'Quests & daily habits'
+                              : 'مأموریت‌ها و عادت‌های روزانه',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          english
+                              ? 'Daily & weekly goals, XP rewards and 7-day streaks'
+                              : 'اهداف روزانه و هفتگی، امتیاز تجربه و زنجیره ۷ روزه',
+                          style: TextStyle(color: muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: muted, size: 20),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
           for (final group in groups) ...[
             SectionTitle(english ? group.en : group.fa),
             GridView.builder(
@@ -208,7 +273,7 @@ class FeaturePage extends ConsumerWidget {
   final String feature;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(onlineConfigProvider).enabled) {
+    if (ref.watch(onlineBackendProvider) != null) {
       final collection = {
         'league': 'scores',
         'studyRoom': 'rooms',
@@ -218,6 +283,7 @@ class FeaturePage extends ConsumerWidget {
     }
     return switch (feature) {
       'dashboard' => const DashboardPage(),
+      'quests' => const QuestsAndHabitsPage(),
       'calendar' => const JalaliCalendarPage(),
       'projects' => const ProjectsPage(),
       'trash' => const TrashPage(),
@@ -383,12 +449,427 @@ class DashboardPage extends ConsumerWidget {
                       : '${faDigits(hours.first.toString().padLeft(2, '0'))}:۰۰ · ${faDigits(peak[hours.first]!)} دقیقه',
                   color: Theme.of(context).colorScheme.primary,
                 ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () => openFeaturePage(context, ref, 'quests'),
+                  borderRadius: BorderRadius.circular(18),
+                  child: InfoTile(
+                    icon: Icons.emoji_events_rounded,
+                    title: english
+                        ? 'Daily & weekly quests'
+                        : 'مأموریت‌های روزانه و هفتگی',
+                    subtitle: english
+                        ? 'Tap to view quest progress, XP rewards and habit streaks.'
+                        : 'برای دیدن پیشرفت مأموریت‌ها، پاداش امتیاز و زنجیره عادت‌ها ضربه بزن.',
+                    color: AppColors.purpleOf(context),
+                  ),
+                ),
                 SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
                 const _HabitsPanel(),
               ],
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+typedef QuestItem = ({
+  String id,
+  String title,
+  String subtitle,
+  int current,
+  int target,
+  int xp,
+  IconData icon,
+  Color color,
+  bool completed,
+});
+
+List<Map<String, dynamic>> _parseHabitRows(List<AppPreference> prefs) {
+  for (final pref in prefs) {
+    if (pref.key == 'tools.habits') {
+      try {
+        return (jsonDecode(pref.value) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      } catch (_) {
+        return const [];
+      }
+    }
+  }
+  return const [];
+}
+
+List<QuestItem> computeDailyQuests({
+  required List<Task> tasks,
+  required List<StudySession> sessions,
+  required List<AppPreference> prefs,
+  bool english = false,
+  DateTime? nowOverride,
+}) {
+  final now = nowOverride ?? DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final todayIso =
+      '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+
+  final completedToday = tasks.where((t) {
+    final c = t.completedAt;
+    return t.completed &&
+        c != null &&
+        c.year == today.year &&
+        c.month == today.month &&
+        c.day == today.day;
+  }).length;
+
+  final studyMinutesToday = sessions
+      .where(
+        (s) =>
+            s.startedAt.year == today.year &&
+            s.startedAt.month == today.month &&
+            s.startedAt.day == today.day,
+      )
+      .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+
+  final habits = _parseHabitRows(prefs);
+  final habitsDoneToday = habits.where((row) {
+    final days = (row['days'] as List? ?? []).map((d) => d.toString()).toSet();
+    return days.contains(todayIso);
+  }).length;
+  final habitTarget = habits.length >= 3 ? 3 : 1;
+
+  return [
+    (
+      id: 'daily_tasks',
+      title: english ? 'Task finisher' : 'پیشروی روزانه',
+      subtitle: english
+          ? 'Complete 3 tasks today'
+          : 'امروز ۳ کار را تکمیل کن',
+      current: completedToday,
+      target: 3,
+      xp: 45,
+      icon: Icons.task_alt_rounded,
+      color: const Color(0xFF10B981),
+      completed: completedToday >= 3,
+    ),
+    (
+      id: 'daily_study',
+      title: english ? 'Deep focus' : 'تمرکز مطالعه',
+      subtitle: english
+          ? 'Log 45 study minutes today'
+          : 'امروز ۴۵ دقیقه مطالعه ثبت کن',
+      current: studyMinutesToday,
+      target: 45,
+      xp: 50,
+      icon: Icons.school_rounded,
+      color: const Color(0xFF3B82F6),
+      completed: studyMinutesToday >= 45,
+    ),
+    (
+      id: 'daily_habits',
+      title: english ? 'Habit keeper' : 'پایداری عادت',
+      subtitle: english
+          ? 'Complete $habitTarget daily habit${habitTarget > 1 ? 's' : ''}'
+          : 'امروز ${faDigits(habitTarget)} عادت روزانه را انجام بده',
+      current: habitsDoneToday,
+      target: habitTarget,
+      xp: 30,
+      icon: Icons.local_fire_department_rounded,
+      color: const Color(0xFFF59E0B),
+      completed: habitsDoneToday >= habitTarget,
+    ),
+  ];
+}
+
+List<QuestItem> computeWeeklyQuests({
+  required List<Task> tasks,
+  required List<StudySession> sessions,
+  required List<Note> notes,
+  bool english = false,
+  DateTime? nowOverride,
+}) {
+  final now = nowOverride ?? DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final weekStart = today.subtract(const Duration(days: 6));
+
+  final completedWeek = tasks.where((t) {
+    final c = t.completedAt;
+    if (!t.completed || c == null) return false;
+    final day = DateTime(c.year, c.month, c.day);
+    return !day.isBefore(weekStart) && !day.isAfter(today);
+  }).length;
+
+  final studyMinutesWeek = sessions
+      .where((s) {
+        final day = DateTime(
+          s.startedAt.year,
+          s.startedAt.month,
+          s.startedAt.day,
+        );
+        return !day.isBefore(weekStart) && !day.isAfter(today);
+      })
+      .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+
+  final notesWeek = notes.where((n) {
+    final day = DateTime(n.updatedAt.year, n.updatedAt.month, n.updatedAt.day);
+    return !day.isBefore(weekStart) && !day.isAfter(today);
+  }).length;
+
+  return [
+    (
+      id: 'weekly_tasks',
+      title: english ? 'Weekly momentum' : 'شتاب هفتگی',
+      subtitle: english
+          ? 'Complete 12 tasks in 7 days'
+          : 'در ۷ روز اخیر ۱۲ کار را تکمیل کن',
+      current: completedWeek,
+      target: 12,
+      xp: 120,
+      icon: Icons.bolt_rounded,
+      color: const Color(0xFF8B5CF6),
+      completed: completedWeek >= 12,
+    ),
+    (
+      id: 'weekly_study',
+      title: english ? 'Study marathon' : 'ماراتن مطالعه',
+      subtitle: english
+          ? 'Log 300 study minutes this week'
+          : 'این هفته ۳۰۰ دقیقه مطالعه ثبت کن',
+      current: studyMinutesWeek,
+      target: 300,
+      xp: 150,
+      icon: Icons.timer_rounded,
+      color: const Color(0xFF06B6D4),
+      completed: studyMinutesWeek >= 300,
+    ),
+    (
+      id: 'weekly_notes',
+      title: english ? 'Knowledge builder' : 'یادداشت‌برداری فعال',
+      subtitle: english
+          ? 'Write or update 2 notes this week'
+          : 'این هفته ۲ یادداشت بنویس یا ویرایش کن',
+      current: notesWeek,
+      target: 2,
+      xp: 60,
+      icon: Icons.edit_note_rounded,
+      color: const Color(0xFFEC4899),
+      completed: notesWeek >= 2,
+    ),
+  ];
+}
+
+class QuestsAndHabitsPage extends ConsumerWidget {
+  const QuestsAndHabitsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final english = ref.watch(languageProvider);
+    final tasks = ref.watch(tasksProvider).asData?.value ?? const <Task>[];
+    final sessions =
+        ref.watch(_allStudySessionsProvider).asData?.value ??
+        const <StudySession>[];
+    final notes = ref.watch(notesProvider).asData?.value ?? const <Note>[];
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+
+    final daily = computeDailyQuests(
+      tasks: tasks,
+      sessions: sessions,
+      prefs: prefs,
+      english: english,
+    );
+    final weekly = computeWeeklyQuests(
+      tasks: tasks,
+      sessions: sessions,
+      notes: notes,
+      english: english,
+    );
+    final allQuests = [...daily, ...weekly];
+    final doneCount = allQuests.where((q) => q.completed).length;
+    final earnedXp = allQuests
+        .where((q) => q.completed)
+        .fold<int>(0, (sum, q) => sum + q.xp);
+    final purple = AppColors.purpleOf(context);
+    final muted = AppColors.mutedOf(context);
+
+    return PageFrame(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  purple.withValues(alpha: .16),
+                  Theme.of(context).colorScheme.primary.withValues(alpha: .10),
+                ],
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: purple.withValues(alpha: .28)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: purple.withValues(alpha: .18),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.emoji_events_rounded,
+                    color: purple,
+                    size: 25,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        english
+                            ? 'Quests & daily habits'
+                            : 'مأموریت‌ها و عادت‌های روزانه',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        english
+                            ? '$doneCount of ${allQuests.length} quests completed'
+                            : '${faDigits(doneCount)} از ${faDigits(allQuests.length)} مأموریت تکمیل شد',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                MiniCapsuleBadge(
+                  label: english ? '+$earnedXp XP' : '+${faDigits(earnedXp)} XP',
+                  color: AppColors.amberOf(context),
+                  icon: Icons.bolt_rounded,
+                ),
+              ],
+            ),
+          ),
+          SectionTitle(english ? 'Daily quests' : 'مأموریت‌های امروز'),
+          for (final quest in daily)
+            _QuestCard(quest: quest, english: english),
+          SectionTitle(english ? 'Weekly quests' : 'مأموریت‌های هفته'),
+          for (final quest in weekly)
+            _QuestCard(quest: quest, english: english),
+          SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
+          const _HabitsPanel(),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuestCard extends StatelessWidget {
+  const _QuestCard({required this.quest, required this.english});
+  final QuestItem quest;
+  final bool english;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (quest.current / quest.target).clamp(0.0, 1.0);
+    final muted = AppColors.mutedOf(context);
+    final clampedCurrent = quest.current > quest.target
+        ? quest.target
+        : quest.current;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: quest.completed
+              ? quest.color.withValues(alpha: .45)
+              : Theme.of(context).dividerColor,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: quest.color.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(quest.icon, color: quest.color, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      quest.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      quest.subtitle,
+                      style: TextStyle(color: muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              MiniCapsuleBadge(
+                label: quest.completed
+                    ? (english ? 'Done' : 'تکمیل شد')
+                    : '+${english ? quest.xp : faDigits(quest.xp)} XP',
+                color: quest.completed
+                    ? quest.color
+                    : AppColors.amberOf(context),
+                icon: quest.completed
+                    ? Icons.check_circle_rounded
+                    : Icons.bolt_rounded,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 6,
+                    color: quest.color,
+                    backgroundColor: quest.color.withValues(alpha: .14),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                english
+                    ? '$clampedCurrent/${quest.target}'
+                    : '${faDigits(clampedCurrent)}/${faDigits(quest.target)}',
+                style: TextStyle(
+                  color: quest.completed ? quest.color : muted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -586,98 +1067,361 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
   }
 }
 
+const _projectColorPresets = <String>[
+  '#10B981',
+  '#3B82F6',
+  '#8B5CF6',
+  '#F59E0B',
+  '#EF4444',
+  '#EC4899',
+  '#06B6D4',
+];
+
+Color _parseProjectColor(String hex, Color fallback) {
+  final cleaned = hex.trim().replaceFirst('#', '');
+  if (cleaned.length == 6) {
+    final value = int.tryParse('FF$cleaned', radix: 16);
+    if (value != null) return Color(value);
+  } else if (cleaned.length == 8) {
+    final value = int.tryParse(cleaned, radix: 16);
+    if (value != null) return Color(value);
+  }
+  return fallback;
+}
+
 class ProjectsPage extends ConsumerWidget {
   const ProjectsPage({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PageFrame(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'پروژه‌های تو',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'کارهای بزرگ را به مسیرهای کوچک تبدیل کن.',
-          style: TextStyle(color: AppColors.mutedOf(context), fontSize: 12),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: () => _add(context, ref),
-            icon: const Icon(Icons.add),
-            label: const Text('پروژه جدید'),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final english = ref.watch(languageProvider);
+    final tasks = ref.watch(tasksProvider).asData?.value ?? const <Task>[];
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+    final taskConfigs = <String, TaskConfigData>{
+      for (final t in tasks) t.id: parseTaskConfig(prefs, t.id),
+    };
+    return PageFrame(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            english ? 'Your projects' : 'پروژه‌های تو',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
           ),
-        ),
-        const SizedBox(height: 12),
-        ref
-            .watch(projectsProvider)
-            .when(
-              data: (items) => items.isEmpty
-                  ? EmptyState(
-                      icon: Icons.folder_open,
-                      title: 'پروژه‌ای نساخته‌ای',
-                      subtitle: 'برای هر هدفی یک پروژه بساز.',
-                      action: 'پروژه جدید',
-                      onTap: () => _add(context, ref),
-                    )
-                  : Column(
-                      children: items
-                          .map(
-                            (item) => _ProjectTile(
-                              project: item,
-                              onDelete: () => ref
-                                  .read(databaseProvider)
-                                  .softDeleteProject(item.id),
-                            ),
-                          )
-                          .toList(),
-                    ),
-              error: (error, _) => Text('$error'),
-              loading: () => CircularProgressIndicator(
-                color: Theme.of(context).colorScheme.primary,
+          const SizedBox(height: 5),
+          Text(
+            english
+                ? 'Break big goals into trackable milestones.'
+                : 'کارهای بزرگ را به مسیرهای کوچک و قابل پیگیری تبدیل کن.',
+            style: TextStyle(color: AppColors.mutedOf(context), fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('add-project'),
+              onPressed: () => _edit(context, ref),
+              icon: const Icon(Icons.add),
+              label: Text(english ? 'New project' : 'پروژه جدید'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ref
+              .watch(projectsProvider)
+              .when(
+                data: (items) => items.isEmpty
+                    ? EmptyState(
+                        icon: Icons.folder_open,
+                        title: english
+                            ? 'No projects yet'
+                            : 'پروژه‌ای نساخته‌ای',
+                        subtitle: english
+                            ? 'Create a project for each goal.'
+                            : 'برای هر هدفی یک پروژه بساز.',
+                        action: english ? 'New project' : 'پروژه جدید',
+                        onTap: () => _edit(context, ref),
+                      )
+                    : Column(
+                        children: items.map((item) {
+                          final linked = tasks.where((t) {
+                            final cfg = taskConfigs[t.id];
+                            if (cfg?.projectId != null) {
+                              return cfg!.projectId == item.id;
+                            }
+                            return t.category == item.name;
+                          }).toList();
+                          final completedCount = linked
+                              .where((t) => t.completed)
+                              .length;
+                          return _ProjectTile(
+                            project: item,
+                            totalTasks: linked.length,
+                            completedTasks: completedCount,
+                            english: english,
+                            onTap: () => _edit(context, ref, item),
+                            onDelete: () => ref
+                                .read(databaseProvider)
+                                .softDeleteProject(item.id),
+                          );
+                        }).toList(),
+                      ),
+                error: (error, _) => Text('$error'),
+                loading: () => CircularProgressIndicator(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
-            ),
-      ],
-    ),
-  );
-  static Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final name = TextEditingController(), description = TextEditingController();
-    final saved = await showDialog<bool>(
+        ],
+      ),
+    );
+  }
+
+  static Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref, [
+    Project? existing,
+  ]) async {
+    final english = ref.read(languageProvider);
+    final name = TextEditingController(text: existing?.name ?? ''),
+        description = TextEditingController(text: existing?.description ?? '');
+    var selectedColor = existing?.color ?? _projectColorPresets.first;
+    DateTime? deadline = existing?.deadline;
+    final formKey = GlobalKey<FormState>();
+    final saved = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => _DialogControllers(
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DialogControllers(
         controllers: [name, description],
-        child: AlertDialog(
-          title: const Text('پروژه جدید'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'نام پروژه'),
+        child: StatefulBuilder(
+          builder: (context, setSheet) {
+            final muted = AppColors.mutedOf(context);
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.85,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: description,
-                  decoration: const InputDecoration(labelText: 'توضیحات'),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
+                  ),
                 ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('انصراف'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(context, name.text.trim().isNotEmpty),
-              child: const Text('ذخیره'),
-            ),
-          ],
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).dividerColor,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                existing == null
+                                    ? (english ? 'New project' : 'پروژه جدید')
+                                    : (english
+                                          ? 'Edit project'
+                                          : 'ویرایش پروژه'),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  Navigator.pop(sheetContext, false),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                          child: Form(
+                            key: formKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                TextFormField(
+                                  key: const Key('project-name'),
+                                  controller: name,
+                                  maxLength: 80,
+                                  decoration: InputDecoration(
+                                    labelText: english
+                                        ? 'Project name'
+                                        : 'نام پروژه',
+                                  ),
+                                  validator: (v) =>
+                                      v == null || v.trim().isEmpty
+                                      ? (english
+                                            ? 'Enter a project name.'
+                                            : 'نام پروژه را وارد کن.')
+                                      : null,
+                                ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  key: const Key('project-description'),
+                                  controller: description,
+                                  minLines: 2,
+                                  maxLines: 4,
+                                  maxLength: 500,
+                                  decoration: InputDecoration(
+                                    labelText: english
+                                        ? 'Description'
+                                        : 'توضیحات',
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  english ? 'Color' : 'رنگ پروژه',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: _projectColorPresets.map((hex) {
+                                    final color = _parseProjectColor(
+                                      hex,
+                                      Theme.of(context).colorScheme.primary,
+                                    );
+                                    final selected = selectedColor == hex;
+                                    return InkWell(
+                                      onTap: () => setSheet(
+                                        () => selectedColor = hex,
+                                      ),
+                                      borderRadius: BorderRadius.circular(20),
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: color,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: selected
+                                                ? Theme.of(
+                                                    context,
+                                                  ).colorScheme.onSurface
+                                                : Colors.transparent,
+                                            width: 2.5,
+                                          ),
+                                        ),
+                                        child: selected
+                                            ? const Icon(
+                                                Icons.check_rounded,
+                                                size: 17,
+                                                color: Colors.white,
+                                              )
+                                            : null,
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  english ? 'Deadline (Jalali)' : 'مهلت پروژه',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      key: const Key('project-deadline-picker'),
+                                      onPressed: () async {
+                                        final picked = await pickJalaliTaskDate(
+                                          context,
+                                          initial: deadline,
+                                          english: english,
+                                        );
+                                        if (picked != null && context.mounted) {
+                                          setSheet(() => deadline = picked);
+                                        }
+                                      },
+                                      icon: const Icon(
+                                        Icons.calendar_month_rounded,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        deadline == null
+                                            ? (english
+                                                  ? 'Choose Jalali deadline'
+                                                  : 'انتخاب تاریخ شمسی')
+                                            : formatJalali(deadline!),
+                                      ),
+                                    ),
+                                    if (deadline != null)
+                                      IconButton(
+                                        tooltip: english
+                                            ? 'Clear deadline'
+                                            : 'حذف مهلت',
+                                        onPressed: () =>
+                                            setSheet(() => deadline = null),
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.pop(sheetContext, false),
+                              child: Text(english ? 'Cancel' : 'انصراف'),
+                            ),
+                            const Spacer(),
+                            FilledButton.icon(
+                              key: const Key('save-project'),
+                              onPressed: () {
+                                if (formKey.currentState!.validate()) {
+                                  Navigator.pop(sheetContext, true);
+                                }
+                              },
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: Text(english ? 'Save' : 'ذخیره'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -685,15 +1429,30 @@ class ProjectsPage extends ConsumerWidget {
     final descriptionText = description.text.trim();
     if (saved == true) {
       final db = ref.read(databaseProvider);
-      await db
-          .into(db.projects)
-          .insert(
-            ProjectsCompanion.insert(
-              id: const Uuid().v4(),
-              name: nameText,
-              description: Value(descriptionText),
-            ),
-          );
+      if (existing == null) {
+        await db
+            .into(db.projects)
+            .insert(
+              ProjectsCompanion.insert(
+                id: const Uuid().v4(),
+                name: nameText,
+                description: Value(descriptionText),
+                color: Value(selectedColor),
+                deadline: Value(deadline),
+              ),
+            );
+      } else {
+        await (db.update(
+          db.projects,
+        )..where((p) => p.id.equals(existing.id))).write(
+          ProjectsCompanion(
+            name: Value(nameText),
+            description: Value(descriptionText),
+            color: Value(selectedColor),
+            deadline: Value(deadline),
+          ),
+        );
+      }
     }
   }
 }
@@ -873,65 +1632,183 @@ class _TrashTile extends StatelessWidget {
 }
 
 class _ProjectTile extends StatelessWidget {
-  const _ProjectTile({required this.project, required this.onDelete});
+  const _ProjectTile({
+    required this.project,
+    required this.onDelete,
+    this.onTap,
+    this.totalTasks = 0,
+    this.completedTasks = 0,
+    this.english = false,
+  });
   final Project project;
   final VoidCallback onDelete;
+  final VoidCallback? onTap;
+  final int totalTasks;
+  final int completedTasks;
+  final bool english;
+
+  String _deadlineLabel(DateTime deadline) {
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final target = DateTime.utc(deadline.year, deadline.month, deadline.day);
+    final diff = target.difference(today).inDays;
+    final dateStr = formatJalali(deadline, withYear: false);
+    if (diff == 0) {
+      return english ? '$dateStr · Today' : '$dateStr · امروز';
+    }
+    if (diff > 0) {
+      return english
+          ? '$dateStr · ${diff}d left'
+          : '$dateStr · ${faDigits(diff)} روز مانده';
+    }
+    final overdueDays = -diff;
+    return english
+        ? '$dateStr · ${overdueDays}d overdue'
+        : '$dateStr · ${faDigits(overdueDays)} روز گذشته';
+  }
+
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsetsDirectional.only(
-      start: 13,
-      end: 4,
-      top: 4,
-      bottom: 4,
-    ),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: Theme.of(context).dividerColor),
-    ),
-    child: Row(
-      children: [
-        Icon(
-          Icons.folder_copy_rounded,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                project.name,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final accent = _parseProjectColor(
+      project.color,
+      Theme.of(context).colorScheme.primary,
+    );
+    final muted = AppColors.mutedOf(context);
+    final progress = totalTasks == 0 ? 0.0 : completedTasks / totalTasks;
+    final overdue =
+        project.deadline != null &&
+        DateTime(
+          project.deadline!.year,
+          project.deadline!.month,
+          project.deadline!.day,
+        ).isBefore(
+          DateTime(
+            DateTime.now().year,
+            DateTime.now().month,
+            DateTime.now().day,
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: .32)),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(width: 5, color: accent),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: .15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.folder_copy_rounded,
+                                color: accent,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    project.name,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    project.description.isEmpty
+                                        ? (english
+                                              ? 'No description'
+                                              : 'بدون توضیح')
+                                        : project.description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: muted, fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: onDelete,
+                              tooltip: english
+                                  ? 'Move to trash'
+                                  : 'انتقال به سطل زباله',
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                color: muted,
+                                size: 19,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            MiniCapsuleBadge(
+                              label: english
+                                  ? '$completedTasks/$totalTasks tasks'
+                                  : '${faDigits(completedTasks)}/${faDigits(totalTasks)} کار',
+                              color: accent,
+                              icon: Icons.checklist_rounded,
+                            ),
+                            if (project.deadline != null)
+                              MiniCapsuleBadge(
+                                label: _deadlineLabel(project.deadline!),
+                                color: overdue
+                                    ? AppColors.redOf(context)
+                                    : AppColors.amberOf(context),
+                                icon: Icons.event_rounded,
+                              ),
+                          ],
+                        ),
+                        if (totalTasks > 0) ...[
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 5,
+                              color: accent,
+                              backgroundColor: accent.withValues(alpha: .15),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              Text(
-                project.description.isEmpty
-                    ? 'بدون توضیح'
-                    : project.description,
-                style: TextStyle(
-                  color: AppColors.mutedOf(context),
-                  fontSize: 10,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        IconButton(
-          onPressed: onDelete,
-          tooltip: 'انتقال به سطل زباله',
-          icon: Icon(
-            Icons.delete_outline_rounded,
-            color: AppColors.mutedOf(context),
-            size: 19,
-          ),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class AlarmsPage extends ConsumerStatefulWidget {
@@ -2171,16 +3048,55 @@ class TemplatesPage extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          Icons.dashboard_customize_outlined,
-                          color: Theme.of(context).colorScheme.primary,
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: .13),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.dashboard_customize_outlined,
+                            color: Theme.of(context).colorScheme.primary,
+                            size: 18,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            '${row['title']}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${row['title']}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              if (('${row['description'] ?? ''}').isNotEmpty)
+                                Text(
+                                  '${row['description']}',
+                                  style: TextStyle(
+                                    color: AppColors.mutedOf(context),
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
+                        Builder(
+                          builder: (context) {
+                            final stepCount = ('${row['tasks'] ?? ''}')
+                                .split('\n')
+                                .where((l) => l.trim().isNotEmpty)
+                                .length;
+                            return MiniCapsuleBadge(
+                              label: '${faDigits(stepCount)} کار',
+                              color: Theme.of(context).colorScheme.primary,
+                            );
+                          },
                         ),
                         IconButton(
                           tooltip: 'ویرایش',
@@ -2195,37 +3111,68 @@ class TemplatesPage extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    Text(
-                      '${row['description'] ?? ''}',
-                      style: TextStyle(
-                        color: AppColors.mutedOf(context),
-                        fontSize: 12,
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest.withValues(
+                          alpha: .42,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: ('${row['tasks'] ?? ''}')
+                            .split('\n')
+                            .where((l) => l.trim().isNotEmpty)
+                            .toList()
+                            .asMap()
+                            .entries
+                            .map(
+                              (entry) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 20,
+                                      height: 20,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary
+                                            .withValues(alpha: .16),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        faDigits(entry.key + 1),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        entry.value.trim(),
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    ...('${row['tasks'] ?? ''}')
-                        .split('\n')
-                        .map(
-                          (line) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.check_circle_outline,
-                                  size: 15,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    line,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: () => _apply(context, ref, row),
@@ -3796,10 +4743,37 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
 
 class _HabitsPanel extends ConsumerWidget {
   const _HabitsPanel();
+
+  int _habitStreak(Set<String> days, DateTime now) {
+    var cursor = DateTime(now.year, now.month, now.day);
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    if (!days.contains(iso(cursor))) {
+      cursor = cursor.subtract(const Duration(days: 1));
+      if (!days.contains(iso(cursor))) return 0;
+    }
+    var count = 0;
+    while (days.contains(iso(cursor))) {
+      count++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return count;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final english = ref.watch(languageProvider);
     final rows = _toolRecords(ref, 'tools.habits');
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final now = DateTime.now();
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final today = iso(now);
+    final last7Days = List.generate(
+      7,
+      (i) => DateTime(now.year, now.month, now.day).subtract(Duration(days: 6 - i)),
+    );
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = AppColors.mutedOf(context);
     return _ToolLoading(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3809,8 +4783,9 @@ class _HabitsPanel extends ConsumerWidget {
             onPressed: () async {
               final values = await _toolForm(
                 context,
-                title: 'عادت جدید',
-                fields: [('title', 'نام عادت')],
+                title: english ? 'New habit' : 'عادت جدید',
+                fields: [('title', english ? 'Habit name' : 'نام عادت')],
+                english: english,
               );
               if (values == null) return;
               await _saveToolRecords(ref, 'tools.habits', [
@@ -3823,70 +4798,166 @@ class _HabitsPanel extends ConsumerWidget {
               ]);
             },
             icon: const Icon(Icons.add, size: 17),
-            label: const Text('عادت جدید'),
+            label: Text(english ? 'New habit' : 'عادت جدید'),
           ),
           if (rows.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'یک عادت کوچک بساز و هر روز انجامش بده.',
-                style: TextStyle(
-                  color: AppColors.mutedOf(context),
-                  fontSize: 12,
-                ),
+                english
+                    ? 'Build a small habit and practice it every day.'
+                    : 'یک عادت کوچک بساز و هر روز انجامش بده.',
+                style: TextStyle(color: muted, fontSize: 12),
               ),
             ),
+          const SizedBox(height: 8),
           ...rows.map((row) {
             final days = (row['days'] as List? ?? [])
                 .map((d) => d.toString())
                 .toSet();
-            return _ToolPanel(
-              child: Row(
+            final doneToday = days.contains(today);
+            final streak = _habitStreak(days, now);
+            final accent = doneToday ? primary : AppColors.amberOf(context);
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              margin: const EdgeInsets.only(bottom: 9),
+              padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+              decoration: BoxDecoration(
+                color: doneToday
+                    ? primary.withValues(alpha: .06)
+                    : Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: doneToday
+                      ? primary.withValues(alpha: .42)
+                      : Theme.of(context).dividerColor,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Checkbox(
-                    value: days.contains(today),
-                    onChanged: (completed) async {
-                      if (completed == true) {
-                        days.add(today);
-                      } else {
-                        days.remove(today);
-                      }
-                      await _saveToolRecords(
-                        ref,
-                        'tools.habits',
-                        rows
-                            .map(
-                              (r) => r['id'] == row['id']
-                                  ? {...r, 'days': days.toList()}
-                                  : r,
-                            )
-                            .toList(),
-                      );
-                    },
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${row['title']}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: .14),
+                          borderRadius: BorderRadius.circular(11),
                         ),
-                        Text(
-                          '${faDigits(days.length)} روز انجام‌شده',
-                          style: TextStyle(
-                            color: AppColors.mutedOf(context),
-                            fontSize: 11,
-                          ),
+                        child: Icon(
+                          streak > 0 || doneToday
+                              ? Icons.local_fire_department_rounded
+                              : Icons.auto_awesome_rounded,
+                          color: accent,
+                          size: 19,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${row['title']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              english
+                                  ? '$streak day streak · ${days.length} total'
+                                  : '${faDigits(streak)} روز متوالی · ${faDigits(days.length)} روز کل',
+                              style: TextStyle(color: muted, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Checkbox(
+                        value: doneToday,
+                        activeColor: primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        onChanged: (completed) async {
+                          if (completed == true) {
+                            days.add(today);
+                          } else {
+                            days.remove(today);
+                          }
+                          await _saveToolRecords(
+                            ref,
+                            'tools.habits',
+                            rows
+                                .map(
+                                  (r) => r['id'] == row['id']
+                                      ? {...r, 'days': days.toList()}
+                                      : r,
+                                )
+                                .toList(),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'انتقال عادت به سطل زباله',
+                        onPressed: () =>
+                            _trashToolRecord(ref, 'tools.habits', row, rows),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: muted,
+                        ),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: 'انتقال عادت به سطل زباله',
-                    onPressed: () =>
-                        _trashToolRecord(ref, 'tools.habits', row, rows),
-                    icon: const Icon(Icons.delete_outline, size: 18),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          english ? 'Last 7 days' : '۷ روز اخیر',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: muted, fontSize: 10.5),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Row(
+                        children: last7Days.map((day) {
+                          final dayIso = iso(day);
+                          final completed = days.contains(dayIso);
+                          final isToday = dayIso == today;
+                          return Container(
+                            width: 14,
+                            height: 14,
+                            margin: const EdgeInsetsDirectional.only(start: 5),
+                            decoration: BoxDecoration(
+                              color: completed
+                                  ? primary
+                                  : primary.withValues(alpha: .08),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isToday
+                                    ? primary
+                                    : (completed
+                                          ? primary
+                                          : Theme.of(context).dividerColor),
+                                width: isToday ? 1.6 : 1,
+                              ),
+                            ),
+                            child: completed
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 9,
+                                    color: Colors.white,
+                                  )
+                                : null,
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ),
                 ],
               ),

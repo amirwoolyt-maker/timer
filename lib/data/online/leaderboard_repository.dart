@@ -460,9 +460,285 @@ class HybridLeaderboardRepository implements LeaderboardRepository {
   }
 }
 
+/// Uses Cloudflare Worker `/leaderboard/:boardId`, `/leaderboard/publish`, and
+/// `/admin/leaderboard/reset` endpoints with local SQLite preference caching
+/// for offline resilience.
+class CloudflareLeaderboardRepository implements LeaderboardRepository {
+  CloudflareLeaderboardRepository({
+    required this.db,
+    required this.backend,
+  });
+
+  final AppDatabase db;
+  final CloudflareBackend backend;
+
+  static const _resetPrefix = 'leaderboard.reset:';
+  static const _cachePrefix = 'leaderboard.board:';
+
+  Future<Map<String, String>> _prefs() async {
+    final rows = await db.select(db.appPreferences).get();
+    return {for (final r in rows) r.key: r.value};
+  }
+
+  @override
+  Future<List<LeaderboardEntry>> fetchTop10(
+    String boardId, {
+    String? currentUserId,
+  }) async {
+    final byUser = <String, LeaderboardEntry>{};
+    final prefs = await _prefs();
+    final cachedRaw = prefs['$_cachePrefix$boardId'];
+    if (cachedRaw != null && cachedRaw.isNotEmpty) {
+      try {
+        final list = jsonDecode(cachedRaw) as List;
+        for (final item in list.whereType<Map>()) {
+          final parsed = LeaderboardEntry.fromJson(
+            Map<String, dynamic>.from(item),
+            currentUserId: currentUserId,
+          );
+          byUser[parsed.userId] = parsed;
+        }
+      } catch (_) {
+        // Ignore corrupt local cache.
+      }
+    }
+
+    try {
+      final data = await backend
+          .requestJson(
+            'GET',
+            '/leaderboard/${Uri.encodeComponent(boardId)}',
+          )
+          .timeout(const Duration(seconds: 6));
+
+      final rawEntries = data['entries'];
+      if (rawEntries is List) {
+        byUser.clear();
+        for (final item in rawEntries.whereType<Map>()) {
+          final parsed = LeaderboardEntry.fromJson(
+            Map<String, dynamic>.from(item),
+            currentUserId: currentUserId,
+          );
+          byUser[parsed.userId] = parsed;
+        }
+        final snapshot = byUser.values.toList()
+          ..sort((a, b) => b.hours.compareTo(a.hours));
+        await db.savePreference(
+          '$_cachePrefix$boardId',
+          jsonEncode(
+            snapshot.take(kLeaderboardLimit).map((e) => e.toJson()).toList(),
+          ),
+        );
+      }
+
+      final resetNotice = data['resetNotice'];
+      if (resetNotice is Map && currentUserId != null) {
+        final reason = '${resetNotice['reason'] ?? ''}'.trim();
+        if (reason.isNotEmpty) {
+          await db.savePreference(
+            '$_resetPrefix$boardId:$currentUserId',
+            jsonEncode({
+              'reason': reason,
+              'resetAt': '${resetNotice['createdAt'] ?? ''}',
+            }),
+          );
+        }
+      }
+    } catch (_) {
+      // Remain offline-safe with cached entries.
+    }
+
+    final latestPrefs = await _prefs();
+    for (final entry in byUser.entries.toList()) {
+      final resetRaw = latestPrefs['$_resetPrefix$boardId:${entry.key}'];
+      if (resetRaw != null && resetRaw.isNotEmpty) {
+        try {
+          final r = jsonDecode(resetRaw) as Map<String, dynamic>;
+          byUser[entry.key] = LeaderboardEntry(
+            userId: entry.value.userId,
+            boardId: boardId,
+            displayName: entry.value.displayName,
+            hours: 0,
+            avatar: entry.value.avatar,
+            grade: entry.value.grade,
+            track: entry.value.track,
+            resetReason: '${r['reason'] ?? ''}',
+            resetAt: DateTime.tryParse('${r['resetAt'] ?? ''}'),
+            updatedAt: entry.value.updatedAt,
+            isCurrentUser: entry.value.isCurrentUser,
+          );
+        } catch (_) {}
+      }
+    }
+
+    final sorted = byUser.values.where((e) => e.hours > 0).toList()
+      ..sort((a, b) {
+        final byHours = b.hours.compareTo(a.hours);
+        if (byHours != 0) return byHours;
+        return a.updatedAt.compareTo(b.updatedAt);
+      });
+
+    return sorted.take(kLeaderboardLimit).toList();
+  }
+
+  @override
+  Future<void> publishWholeHours({
+    required String boardId,
+    required CloudUser user,
+    required int totalMinutes,
+  }) async {
+    final wholeHours = (totalMinutes ~/ 60).clamp(0, 10000);
+    if (wholeHours <= 0) return;
+
+    final existingReset = await fetchResetNotice(boardId, user.id);
+
+    if (!user.isOffline) {
+      await backend.requestJson(
+        'POST',
+        '/leaderboard/publish',
+        body: {'boardId': boardId, 'hours': wholeHours},
+      );
+    }
+
+    final current = await fetchTop10(boardId, currentUserId: user.id);
+    final updated = [
+      ...current.where((e) => e.userId != user.id),
+      LeaderboardEntry(
+        userId: user.id,
+        boardId: boardId,
+        displayName: maskProfanity(user.displayName),
+        hours: wholeHours,
+        avatar: user.profile.avatar,
+        grade: user.profile.grade,
+        track: user.profile.subject,
+        resetReason: existingReset?.resetReason,
+        resetAt: existingReset?.resetAt,
+        updatedAt: DateTime.now(),
+        isCurrentUser: true,
+      ),
+    ]..sort((a, b) => b.hours.compareTo(a.hours));
+
+    await db.savePreference(
+      '$_cachePrefix$boardId',
+      jsonEncode(updated.take(kLeaderboardLimit).map((e) => e.toJson()).toList()),
+    );
+  }
+
+  @override
+  Future<LeaderboardEntry?> fetchResetNotice(String boardId, String userId) async {
+    try {
+      final data = await backend
+          .requestJson(
+            'GET',
+            '/leaderboard/${Uri.encodeComponent(boardId)}',
+          )
+          .timeout(const Duration(seconds: 6));
+      final resetNotice = data['resetNotice'];
+      if (resetNotice is Map) {
+        final reason = '${resetNotice['reason'] ?? ''}'.trim();
+        if (reason.isNotEmpty) {
+          await db.savePreference(
+            '$_resetPrefix$boardId:$userId',
+            jsonEncode({
+              'reason': reason,
+              'resetAt': '${resetNotice['createdAt'] ?? ''}',
+            }),
+          );
+          return LeaderboardEntry(
+            userId: userId,
+            boardId: boardId,
+            displayName: '',
+            hours: 0,
+            resetReason: reason,
+            resetAt: DateTime.tryParse('${resetNotice['createdAt'] ?? ''}'),
+            updatedAt: DateTime.now(),
+            isCurrentUser: true,
+          );
+        }
+      }
+    } catch (_) {
+      // Fallback to local reset notice cache.
+    }
+
+    final prefs = await _prefs();
+    final raw = prefs['$_resetPrefix$boardId:$userId'];
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final reason = '${map['reason'] ?? ''}'.trim();
+      if (reason.isEmpty) return null;
+      return LeaderboardEntry(
+        userId: userId,
+        boardId: boardId,
+        displayName: '',
+        hours: 0,
+        resetReason: reason,
+        resetAt: DateTime.tryParse('${map['resetAt'] ?? ''}'),
+        updatedAt: DateTime.now(),
+        isCurrentUser: true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> resetUserScore({
+    required String boardId,
+    required String userId,
+    required String reason,
+    String? adminSecret,
+  }) async {
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw ArgumentError('Reset reason is required.');
+    }
+    await db.savePreference(
+      '$_resetPrefix$boardId:$userId',
+      jsonEncode({
+        'reason': cleanReason,
+        'resetAt': DateTime.now().toIso8601String(),
+      }),
+    );
+
+    final prefs = await _prefs();
+    final cachedRaw = prefs['$_cachePrefix$boardId'];
+    if (cachedRaw != null && cachedRaw.isNotEmpty) {
+      try {
+        final list = (jsonDecode(cachedRaw) as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((e) => '${e['userId']}' != userId)
+            .toList();
+        await db.savePreference('$_cachePrefix$boardId', jsonEncode(list));
+      } catch (_) {}
+    }
+
+    try {
+      await backend.requestJson(
+        'POST',
+        '/admin/leaderboard/reset',
+        body: {
+          'boardId': boardId,
+          'userId': userId,
+          'reason': cleanReason,
+        },
+        extraHeaders: {
+          if (adminSecret != null && adminSecret.isNotEmpty)
+            'x-admin-secret': adminSecret,
+        },
+      );
+    } catch (_) {
+      // Best-effort remote reset; local reset notice & cache removal already applied.
+    }
+  }
+}
+
 final leaderboardRepositoryProvider = Provider<LeaderboardRepository>((ref) {
-  return HybridLeaderboardRepository(
-    db: ref.watch(databaseProvider),
-    backend: ref.watch(onlineBackendProvider),
-  );
+  final db = ref.watch(databaseProvider);
+  final backend = ref.watch(onlineBackendProvider);
+  if (backend is CloudflareBackend) {
+    return CloudflareLeaderboardRepository(db: db, backend: backend);
+  }
+  return HybridLeaderboardRepository(db: db, backend: backend);
 });

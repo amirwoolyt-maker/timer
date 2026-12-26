@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rahyar/data/local/app_database.dart';
+import 'package:rahyar/data/online/online_backend.dart';
 import 'package:rahyar/data/repositories/providers.dart';
 import 'package:rahyar/main.dart';
 
@@ -21,6 +22,7 @@ void main() {
         overrides: [
           databaseProvider.overrideWith((ref) => database),
           tasksProvider.overrideWith((ref) => Stream.value(<Task>[])),
+          onlineBackendProvider.overrideWithValue(null),
         ],
         child: const RahyarApp(),
       ),
@@ -43,7 +45,10 @@ void main() {
     addTearDown(() => tester.runAsync(database.close));
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWith((ref) => database)],
+        overrides: [
+          databaseProvider.overrideWith((ref) => database),
+          onlineBackendProvider.overrideWithValue(null),
+        ],
         child: const RahyarApp(),
       ),
     );
@@ -87,7 +92,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWith((ref) => database)],
+        overrides: [
+          databaseProvider.overrideWith((ref) => database),
+          onlineBackendProvider.overrideWithValue(null),
+        ],
         child: const RahyarApp(),
       ),
     );

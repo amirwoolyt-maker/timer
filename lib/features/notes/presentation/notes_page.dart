@@ -57,12 +57,114 @@ class _NotesPageState extends ConsumerState<NotesPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    _tr(
-                      'یادداشت‌های رنگی، چک‌لیست‌دار و همراه با عکس جزوه.',
-                      'Colorful notes with checklists, templates and photo attachments.',
-                    ),
-                    style: TextStyle(color: muted, fontSize: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _tr('یادداشت‌ها', 'Notes'),
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              '${english ? notes.length : faDigits(notes.length)} / ${_tr('۱۵ یادداشت آفلاین', '15 offline notes')}',
+                              style: TextStyle(color: muted, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<int>(
+                        tooltip: _tr('از الگوی آماده', 'From template'),
+                        enabled: notes.length < 15 && !_saving,
+                        onSelected: (index) {
+                          final tpl = noteTemplates[index];
+                          _editNote(
+                            templateTitle: tpl.title,
+                            templateBody: tpl.body,
+                            templateMeta: NoteMeta(
+                              tag: tpl.tag,
+                              checklist: tpl.checklist
+                                  .map(
+                                    (t) => NoteChecklistItem(
+                                      id: const Uuid().v4(),
+                                      text: t,
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          );
+                        },
+                        itemBuilder: (_) => [
+                          for (var i = 0; i < noteTemplates.length; i++)
+                            PopupMenuItem<int>(
+                              value: i,
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    english
+                                        ? noteTemplates[i].en
+                                        : noteTemplates[i].fa,
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.auto_awesome_rounded, size: 16),
+                              const SizedBox(width: 5),
+                              Text(
+                                _tr('الگو', 'Templates'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        key: const Key('add-note'),
+                        onPressed: notes.length >= 15 || _saving
+                            ? null
+                            : () => _editNote(),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(
+                          notes.length >= 15
+                              ? _tr('پر شده', 'Limit')
+                              : _tr('جدید', 'New'),
+                        ),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -74,7 +176,6 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  // Category filter capsules
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -84,6 +185,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                           child: AnimatedCapsule(
                             label: _tr('همه', 'All'),
                             selected: _selectedTag == 'all',
+                            compact: true,
                             onTap: () => setState(() => _selectedTag = 'all'),
                           ),
                         ),
@@ -94,6 +196,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                               label: english ? tag.en : tag.fa,
                               icon: tag.icon,
                               selected: _selectedTag == tag.id,
+                              compact: true,
                               onTap: () =>
                                   setState(() => _selectedTag = tag.id),
                             ),
@@ -101,63 +204,6 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  // Quick template capsules
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: noteTemplates.map((tpl) {
-                        final disabled = notes.length >= 15 || _saving;
-                        return Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 6),
-                          child: AnimatedCapsule(
-                            label: english ? tpl.en : '+ ${tpl.fa}',
-                            icon: Icons.auto_awesome_rounded,
-                            selected: false,
-                            onTap: disabled
-                                ? null
-                                : () => _editNote(
-                                    templateTitle: tpl.title,
-                                    templateBody: tpl.body,
-                                    templateMeta: NoteMeta(
-                                      tag: tpl.tag,
-                                      checklist: tpl.checklist
-                                          .map(
-                                            (t) => NoteChecklistItem(
-                                              id: const Uuid().v4(),
-                                              text: t,
-                                            ),
-                                          )
-                                          .toList(),
-                                    ),
-                                  ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    key: const Key('add-note'),
-                    onPressed: notes.length >= 15 || _saving
-                        ? null
-                        : () => _editNote(),
-                    icon: const Icon(Icons.add_rounded, size: 19),
-                    label: Text(
-                      notes.length >= 15
-                          ? _tr('سقف ۱۵ یادداشت پر شده', '15-note limit reached')
-                          : _tr('یادداشت جدید', 'New note'),
-                    ),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${english ? notes.length : faDigits(notes.length)} / ${_tr('۱۵ یادداشت آفلاین', '15 offline notes')}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 12),
                   if (visible.isEmpty)
@@ -229,31 +275,57 @@ class _NotesPageState extends ConsumerState<NotesPage> {
   Widget _notesGrid(List<Note> notes, List<AppPreference> prefs) =>
       LayoutBuilder(
         builder: (context, size) {
-          final columns = size.maxWidth >= 560
-              ? 3
-              : size.maxWidth >= 330
-              ? 2
-              : 1;
-          final width = (size.maxWidth - 10 * (columns - 1)) / columns;
-          return Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: notes.map((note) {
-              final meta = _metaFor(prefs, note.id);
-              return SizedBox(
-                width: width,
-                child: NoteTile(
-                  note: note,
-                  meta: meta,
-                  english: ref.watch(languageProvider),
-                  onEdit: () => _editNote(note: note, existingMeta: meta),
-                  onDelete: () => _delete(note),
-                  onPin: () => _pin(note),
-                  onToggleChecklist: (itemId) =>
-                      _toggleChecklistItem(note, meta, itemId),
+          final english = ref.watch(languageProvider);
+          Widget buildTile(Note note) {
+            final meta = _metaFor(prefs, note.id);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: NoteTile(
+                note: note,
+                meta: meta,
+                english: english,
+                onEdit: () => _editNote(note: note, existingMeta: meta),
+                onDelete: () => _delete(note),
+                onPin: () => _pin(note),
+                onToggleChecklist: (itemId) =>
+                    _toggleChecklistItem(note, meta, itemId),
+              ),
+            );
+          }
+
+          if (size.maxWidth < 360) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: notes.map(buildTile).toList(),
+            );
+          }
+
+          final left = <Note>[];
+          final right = <Note>[];
+          for (var i = 0; i < notes.length; i++) {
+            if (i.isEven) {
+              left.add(notes[i]);
+            } else {
+              right.add(notes[i]);
+            }
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: left.map(buildTile).toList(),
                 ),
-              );
-            }).toList(),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: right.map(buildTile).toList(),
+                ),
+              ),
+            ],
           );
         },
       );
@@ -337,8 +409,11 @@ class _NotesPageState extends ConsumerState<NotesPage> {
     }
     if (!mounted) return;
     final result =
-        await showDialog<({String title, String body, NoteMeta meta})>(
+        await showModalBottomSheet<({String title, String body, NoteMeta meta})>(
           context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.transparent,
           builder: (context) => _NoteEditor(
             note: note,
             initialMeta: templateMeta ?? existingMeta,
@@ -486,319 +561,407 @@ class _NoteEditorState extends State<_NoteEditor> {
   Widget build(BuildContext context) {
     final colorPreset = noteColorById(_colorId);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AlertDialog(
-      backgroundColor: Color.alphaBlend(
-        dark ? colorPreset.darkTint : colorPreset.lightTint,
-        Theme.of(context).colorScheme.surface,
-      ),
-      title: Text(
-        widget.note == null
-            ? tr('یادداشت جدید', 'New note')
-            : tr('ویرایش یادداشت', 'Edit note'),
-      ),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Form(
-            key: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Color picker dots
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      tr('رنگ:', 'Color:'),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    ...noteColorPresets.map((p) {
-                      final sel = p.id == _colorId;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => setState(() => _colorId = p.id),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: p.id == 'default'
-                                ? Theme.of(context).dividerColor
-                                : p.accent.withValues(alpha: .72),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: sel
-                                  ? Theme.of(context).colorScheme.onSurface
-                                  : Colors.transparent,
-                              width: 2.2,
-                            ),
-                          ),
-                          child: sel
-                              ? const Icon(
-                                  Icons.check,
-                                  size: 14,
-                                  color: Colors.white,
-                                )
-                              : null,
-                        ),
-                      );
-                    }),
-                  ],
+    final surface = Color.alphaBlend(
+      dark ? colorPreset.darkTint : colorPreset.lightTint,
+      Theme.of(context).colorScheme.surface,
+    );
+    final muted = AppColors.mutedOf(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).dividerColor,
+                  borderRadius: BorderRadius.circular(99),
                 ),
-                const SizedBox(height: 10),
-                // Tag selector
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: noteTags.map((t) {
-                    final sel = _tag == t.id;
-                    return ChoiceChip(
-                      label: Text(
-                        widget.english ? t.en : t.fa,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      selected: sel,
-                      onSelected: (_) =>
-                          setState(() => _tag = sel ? '' : t.id),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const Key('note-title'),
-                  controller: title,
-                  maxLength: 120,
-                  decoration: InputDecoration(
-                    labelText: tr('عنوان دلخواه', 'Title (optional)'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Quick formatting helper buttons
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final chip in [
-                        '• نکته: ',
-                        '★ مهم: ',
-                        '❓ سؤال: ',
-                        '✓ جمع‌بندی: ',
-                      ])
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 6),
-                          child: ActionChip(
-                            label: Text(
-                              chip.trim(),
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            onPressed: () => _insertSnippet(chip),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const Key('note-body'),
-                  controller: body,
-                  minLines: 4,
-                  maxLines: 10,
-                  maxLength: 12000,
-                  style: TextStyle(fontSize: 14 * _fontScale),
-                  decoration: InputDecoration(
-                    labelText: tr('متن یادداشت', 'Note'),
-                  ),
-                  validator: (value) =>
-                      (value == null || value.trim().isEmpty) &&
-                          _checklist.isEmpty &&
-                          _imagePaths.isEmpty
-                      ? tr('متن یادداشت را بنویس.', 'Write a note.')
-                      : null,
-                ),
-                // Font scale slider
-                Row(
-                  children: [
-                    Text(
-                      tr('اندازه متن:', 'Text size:'),
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    Expanded(
-                      child: Slider(
-                        value: _fontScale,
-                        min: 0.85,
-                        max: 1.35,
-                        divisions: 5,
-                        onChanged: (v) => setState(() => _fontScale = v),
-                      ),
-                    ),
-                  ],
-                ),
-                // Checklist editor
-                const SizedBox(height: 4),
-                Text(
-                  tr('چک‌لیست داخل یادداشت:', 'Checklist:'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                ..._checklist.map(
-                  (item) => Row(
-                    children: [
-                      Checkbox(
-                        value: item.done,
-                        onChanged: (v) => setState(() {
-                          _checklist = _checklist
-                              .map(
-                                (c) => c.id == item.id
-                                    ? c.copyWith(done: v == true)
-                                    : c,
-                              )
-                              .toList();
-                        }),
-                      ),
-                      Expanded(
-                        child: Text(
-                          item.text,
-                          style: TextStyle(
-                            fontSize: 12,
-                            decoration: item.done
-                                ? TextDecoration.lineThrough
-                                : null,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () => setState(
-                          () => _checklist.removeWhere((c) => c.id == item.id),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Row(
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                child: Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: checkCtrl,
-                        decoration: InputDecoration(
-                          hintText: tr('مورد چک‌لیست…', 'Add checklist item…'),
-                          isDense: true,
+                      child: Text(
+                        widget.note == null
+                            ? tr('یادداشت جدید', 'New note')
+                            : tr('ویرایش یادداشت', 'Edit note'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
                         ),
-                        onSubmitted: (_) => _addChecklistItem(),
                       ),
                     ),
                     IconButton(
-                      onPressed: _addChecklistItem,
-                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                      tooltip: tr('بستن', 'Close'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                // Photo attachments
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _attachImage(ImageSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined, size: 16),
-                      label: Text(tr('عکس از گالری', 'Gallery photo')),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _attachImage(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                      label: Text(tr('دوربین', 'Camera')),
-                    ),
-                  ],
-                ),
-                if (_imagePaths.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _imagePaths.map((path) {
-                      final file = File(path);
-                      return Stack(
-                        children: [
-                          InkWell(
-                            onTap: () => showDialog<void>(
-                              context: context,
-                              builder: (_) => Dialog(
-                                child: InteractiveViewer(
-                                  child: file.existsSync()
-                                      ? Image.file(file)
-                                      : const Padding(
-                                          padding: EdgeInsets.all(24),
-                                          child: Icon(Icons.broken_image),
-                                        ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                  child: Form(
+                    key: form,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Color picker dots
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              tr('رنگ:', 'Color:'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: muted,
+                              ),
+                            ),
+                            ...noteColorPresets.map((p) {
+                              final sel = p.id == _colorId;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => setState(() => _colorId = p.id),
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: p.id == 'default'
+                                        ? Theme.of(context).dividerColor
+                                        : p.accent.withValues(alpha: .78),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: sel
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.onSurface
+                                          : Colors.transparent,
+                                      width: 2.2,
+                                    ),
+                                  ),
+                                  child: sel
+                                      ? const Icon(
+                                          Icons.check,
+                                          size: 14,
+                                          color: Colors.white,
+                                        )
+                                      : null,
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        // Tag selector
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: noteTags.map((t) {
+                            final sel = _tag == t.id;
+                            return ChoiceChip(
+                              label: Text(
+                                widget.english ? t.en : t.fa,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              selected: sel,
+                              onSelected: (_) =>
+                                  setState(() => _tag = sel ? '' : t.id),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          key: const Key('note-title'),
+                          controller: title,
+                          maxLength: 120,
+                          decoration: InputDecoration(
+                            labelText: tr('عنوان دلخواه', 'Title (optional)'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        // Quick formatting helper buttons
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final chip in [
+                                '• نکته: ',
+                                '★ مهم: ',
+                                '❓ سؤال: ',
+                                '✓ جمع‌بندی: ',
+                              ])
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    end: 6,
+                                  ),
+                                  child: ActionChip(
+                                    label: Text(
+                                      chip.trim(),
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    onPressed: () => _insertSnippet(chip),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          key: const Key('note-body'),
+                          controller: body,
+                          minLines: 5,
+                          maxLines: 12,
+                          maxLength: 12000,
+                          style: TextStyle(fontSize: 14 * _fontScale),
+                          decoration: InputDecoration(
+                            labelText: tr('متن یادداشت', 'Note'),
+                            alignLabelWithHint: true,
+                          ),
+                          validator: (value) =>
+                              (value == null || value.trim().isEmpty) &&
+                                  _checklist.isEmpty &&
+                                  _imagePaths.isEmpty
+                              ? tr('متن یادداشت را بنویس.', 'Write a note.')
+                              : null,
+                        ),
+                        // Font scale slider
+                        Row(
+                          children: [
+                            Text(
+                              tr('اندازه متن:', 'Text size:'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _fontScale,
+                                min: 0.85,
+                                max: 1.35,
+                                divisions: 5,
+                                onChanged: (v) =>
+                                    setState(() => _fontScale = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                        // Checklist editor
+                        const SizedBox(height: 6),
+                        Text(
+                          tr('چک‌لیست داخل یادداشت:', 'Checklist:'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: muted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        ..._checklist.map(
+                          (item) => Row(
+                            children: [
+                              Checkbox(
+                                value: item.done,
+                                onChanged: (v) => setState(() {
+                                  _checklist = _checklist
+                                      .map(
+                                        (c) => c.id == item.id
+                                            ? c.copyWith(done: v == true)
+                                            : c,
+                                      )
+                                      .toList();
+                                }),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  item.text,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    decoration: item.done
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                                 ),
                               ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: SizedBox(
-                                width: 68,
-                                height: 68,
-                                child: file.existsSync()
-                                    ? Image.file(file, fit: BoxFit.cover)
-                                    : Container(
-                                        color: Colors.black12,
-                                        child: const Icon(Icons.broken_image),
-                                      ),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => setState(
+                                  () => _checklist.removeWhere(
+                                    (c) => c.id == item.id,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          PositionedDirectional(
-                            top: -6,
-                            end: -6,
-                            child: IconButton(
-                              icon: const Icon(Icons.cancel, size: 18),
-                              color: Colors.redAccent,
-                              onPressed: () => setState(
-                                () => _imagePaths.remove(path),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: checkCtrl,
+                                decoration: InputDecoration(
+                                  hintText: tr(
+                                    'مورد چک‌لیست…',
+                                    'Add checklist item…',
+                                  ),
+                                  isDense: true,
+                                ),
+                                onSubmitted: (_) => _addChecklistItem(),
                               ),
                             ),
+                            IconButton(
+                              onPressed: _addChecklistItem,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        // Photo attachments
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _attachImage(ImageSource.gallery),
+                              icon: const Icon(
+                                Icons.photo_library_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                tr('عکس از گالری', 'Gallery photo'),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _attachImage(ImageSource.camera),
+                              icon: const Icon(
+                                Icons.camera_alt_outlined,
+                                size: 16,
+                              ),
+                              label: Text(tr('دوربین', 'Camera')),
+                            ),
+                          ],
+                        ),
+                        if (_imagePaths.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: _imagePaths.map((path) {
+                              final file = File(path);
+                              return Stack(
+                                children: [
+                                  InkWell(
+                                    onTap: () => showDialog<void>(
+                                      context: context,
+                                      builder: (_) => Dialog(
+                                        child: InteractiveViewer(
+                                          child: file.existsSync()
+                                              ? Image.file(file)
+                                              : const Padding(
+                                                  padding: EdgeInsets.all(24),
+                                                  child: Icon(
+                                                    Icons.broken_image,
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: SizedBox(
+                                        width: 68,
+                                        height: 68,
+                                        child: file.existsSync()
+                                            ? Image.file(
+                                                file,
+                                                fit: BoxFit.cover,
+                                              )
+                                            : Container(
+                                                color: Colors.black12,
+                                                child: const Icon(
+                                                  Icons.broken_image,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                  PositionedDirectional(
+                                    top: -6,
+                                    end: -6,
+                                    child: IconButton(
+                                      icon: const Icon(Icons.cancel, size: 18),
+                                      color: Colors.redAccent,
+                                      onPressed: () => setState(
+                                        () => _imagePaths.remove(path),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
                           ),
                         ],
-                      );
-                    }).toList(),
+                      ],
+                    ),
                   ),
-                ],
-              ],
-            ),
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                child: Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(tr('انصراف', 'Cancel')),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      key: const Key('save-note'),
+                      onPressed: () {
+                        if (form.currentState!.validate()) {
+                          Navigator.pop(context, (
+                            title: title.text.trim(),
+                            body: body.text.trim(),
+                            meta: NoteMeta(
+                              colorId: _colorId,
+                              tag: _tag,
+                              fontScale: _fontScale,
+                              checklist: _checklist,
+                              imagePaths: _imagePaths,
+                            ),
+                          ));
+                        }
+                      },
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: Text(tr('ذخیره', 'Save')),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(tr('انصراف', 'Cancel')),
-        ),
-        FilledButton(
-          key: const Key('save-note'),
-          onPressed: () {
-            if (form.currentState!.validate()) {
-              Navigator.pop(context, (
-                title: title.text.trim(),
-                body: body.text.trim(),
-                meta: NoteMeta(
-                  colorId: _colorId,
-                  tag: _tag,
-                  fontScale: _fontScale,
-                  checklist: _checklist,
-                  imagePaths: _imagePaths,
-                ),
-              ));
-            }
-          },
-          child: Text(tr('ذخیره', 'Save')),
-        ),
-      ],
     );
   }
 }
@@ -842,7 +1005,6 @@ class NoteTile extends StatelessWidget {
         onTap: onEdit,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 154),
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
@@ -945,7 +1107,47 @@ class NoteTile extends StatelessWidget {
                 ),
               ],
               if (meta.checklist.isNotEmpty) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
+                Builder(
+                  builder: (context) {
+                    final done = meta.checklist.where((c) => c.done).length;
+                    final total = meta.checklist.length;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: LinearProgressIndicator(
+                                  value: done / total,
+                                  minHeight: 4,
+                                  color: preset.accent,
+                                  backgroundColor: preset.accent.withValues(
+                                    alpha: .16,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              english
+                                  ? '$done/$total'
+                                  : '${faDigits(done)}/${faDigits(total)}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.mutedOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                      ],
+                    );
+                  },
+                ),
                 ...meta.checklist.take(3).map(
                   (item) => InkWell(
                     onTap: onToggleChecklist == null

@@ -46,6 +46,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
     with WidgetsBindingObserver {
   String filter = 'all', query = '';
   String? category;
+  String? selectedTag;
   bool _saving = false;
 
   @override
@@ -69,261 +70,341 @@ class _TasksPageState extends ConsumerState<TasksPage>
   String _digits(Object value) =>
       ref.read(languageProvider) ? '$value' : faDigits(value);
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      PageFrame(
-        child: ref
-            .watch(tasksProvider)
-            .when(
-              data: (tasks) {
-                final now = DateTime.now(), today = DateTime.now();
-                final midnight = DateTime(today.year, today.month, today.day);
-                final completed = tasks.where((t) => t.completed).length;
-                final sessions = ref
-                    .watch(_allStudySessionsProvider)
-                    .maybeWhen(
-                      data: (rows) => rows,
-                      orElse: () => const <StudySession>[],
-                    );
-                final streak = calculateActivityStreak(tasks, sessions, now);
-                final primary = Theme.of(context).colorScheme.primary;
-                final categories = tasks.map((t) => t.category).toSet().toList()
-                  ..sort();
-                final search = normalizeTaskSearch(query);
-                bool matchesCategoryAndSearch(Task task) =>
-                    (category == null || task.category == category) &&
-                    (search.isEmpty ||
-                        normalizeTaskSearch(
-                          '${task.title} ${task.description} ${task.category}',
-                        ).contains(search));
-                bool matchesFilter(Task task, String key) {
-                  final due = task.dueAt;
-                  final isToday =
-                      due != null &&
-                      due.year == now.year &&
-                      due.month == now.month &&
-                      due.day == now.day;
-                  return switch (key) {
-                    'today' => isToday,
-                    'upcoming' =>
-                      !task.completed &&
-                          (due == null || !due.isBefore(midnight)),
-                    'overdue' =>
-                      !task.completed && due != null && due.isBefore(now),
-                    'done' => task.completed,
-                    _ => true,
+  Widget build(BuildContext context) {
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? <AppPreference>[];
+    final projects =
+        ref.watch(projectsProvider).asData?.value ?? <Project>[];
+    final projectNames = <String, String>{
+      for (final p in projects) p.id: p.name,
+    };
+    final english = ref.watch(languageProvider);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageFrame(
+          child: ref
+              .watch(tasksProvider)
+              .when(
+                data: (tasks) {
+                  final now = DateTime.now(), today = DateTime.now();
+                  final midnight = DateTime(today.year, today.month, today.day);
+                  final completed = tasks.where((t) => t.completed).length;
+                  final sessions = ref
+                      .watch(_allStudySessionsProvider)
+                      .maybeWhen(
+                        data: (rows) => rows,
+                        orElse: () => const <StudySession>[],
+                      );
+                  final streak = calculateActivityStreak(tasks, sessions, now);
+                  final primary = Theme.of(context).colorScheme.primary;
+                  final categories = tasks.map((t) => t.category).toSet().toList()
+                    ..sort();
+                  final configs = <String, TaskConfigData>{
+                    for (final t in tasks) t.id: parseTaskConfig(prefs, t.id),
                   };
-                }
+                  final allTags = <String>{
+                    for (final c in configs.values) ...c.tags,
+                  }.toList()
+                    ..sort();
+                  final activeCategory =
+                      category != null && categories.contains(category)
+                      ? category
+                      : null;
+                  final activeTag =
+                      selectedTag != null && allTags.contains(selectedTag)
+                      ? selectedTag
+                      : null;
+                  final search = normalizeTaskSearch(query);
+                  bool matchesCategoryAndSearch(Task task) {
+                    final cfg = configs[task.id]!;
+                    return (activeCategory == null ||
+                            task.category == activeCategory) &&
+                        (activeTag == null || cfg.tags.contains(activeTag)) &&
+                        (search.isEmpty ||
+                            normalizeTaskSearch(
+                              '${task.title} ${task.description} ${task.category} ${cfg.tags.join(' ')}',
+                            ).contains(search));
+                  }
 
-                final scoped = tasks.where(matchesCategoryAndSearch).toList();
-                final filterCounts = <String, int>{
-                  for (final key in [
-                    'all',
-                    'today',
-                    'upcoming',
-                    'overdue',
-                    'done',
-                  ])
-                    key: scoped.where((t) => matchesFilter(t, key)).length,
-                };
-                final filtered = scoped
-                    .where((task) => matchesFilter(task, filter))
-                    .toList();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Greeting(
-                      total: tasks.where((t) => !t.completed).length,
-                      completed: completed,
-                      all: tasks.length,
-                      english: ref.watch(languageProvider),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        StatCard(
-                          label: _tr('در پیش', 'Remaining'),
-                          value: _digits(tasks.length - completed),
-                          countValue: tasks.length - completed,
-                          countFormatter: (v) => _digits(v),
-                          icon: Icons.bolt_rounded,
-                          color: primary,
-                        ),
-                        const SizedBox(width: 8),
-                        StatCard(
-                          label: _tr('انجام‌شده', 'Completed'),
-                          value: _digits(completed),
-                          countValue: completed,
-                          countFormatter: (v) => _digits(v),
-                          icon: Icons.check_circle_outline_rounded,
-                          color: AppColors.blueOf(context),
-                        ),
-                        const SizedBox(width: 8),
-                        StatCard(
-                          label: _tr('پیوستگی', 'Day streak'),
-                          value: _digits(streak),
-                          countValue: streak,
-                          countFormatter: (v) => _digits(v),
-                          icon: Icons.local_fire_department_outlined,
-                          color: AppColors.amberOf(context),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const Key('task-search'),
-                      onChanged: (value) => setState(() => query = value),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        hintText: _tr(
-                          'جستجوی عنوان، توضیح یا دسته…',
-                          'Search tasks…',
-                        ),
+                  bool matchesFilter(Task task, String key) {
+                    final due = task.dueAt;
+                    final isToday =
+                        due != null &&
+                        due.year == now.year &&
+                        due.month == now.month &&
+                        due.day == now.day;
+                    return switch (key) {
+                      'today' => isToday,
+                      'upcoming' =>
+                        !task.completed &&
+                            (due == null || !due.isBefore(midnight)),
+                      'overdue' =>
+                        !task.completed && due != null && due.isBefore(now),
+                      'done' => task.completed,
+                      _ => true,
+                    };
+                  }
+
+                  final scoped = tasks.where(matchesCategoryAndSearch).toList();
+                  final filterCounts = <String, int>{
+                    for (final key in [
+                      'all',
+                      'today',
+                      'upcoming',
+                      'overdue',
+                      'done',
+                    ])
+                      key: scoped.where((t) => matchesFilter(t, key)).length,
+                  };
+                  final filtered = scoped
+                      .where((task) => matchesFilter(task, filter))
+                      .toList();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Greeting(
+                        total: tasks.where((t) => !t.completed).length,
+                        completed: completed,
+                        all: tasks.length,
+                        english: english,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                      const SizedBox(height: 10),
+                      _DailyQuestBanner(
+                        tasks: tasks,
+                        sessions: sessions,
+                        prefs: prefs,
+                        english: english,
+                        onTap: () => openFeaturePage(context, ref, 'quests'),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
                         children: [
-                          for (final item in <({String id, String label, IconData icon})>[
-                            (
-                              id: 'all',
-                              label: _tr('همه', 'All'),
-                              icon: Icons.apps_rounded,
-                            ),
-                            (
-                              id: 'today',
-                              label: _tr('امروز', 'Today'),
-                              icon: Icons.today_rounded,
-                            ),
-                            (
-                              id: 'upcoming',
-                              label: _tr('در پیش', 'Upcoming'),
-                              icon: Icons.upcoming_rounded,
-                            ),
-                            (
-                              id: 'overdue',
-                              label: _tr('عقب‌افتاده', 'Overdue'),
-                              icon: Icons.warning_amber_rounded,
-                            ),
-                            (
-                              id: 'done',
-                              label: _tr('انجام‌شده', 'Completed'),
-                              icon: Icons.task_alt_rounded,
-                            ),
-                          ])
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(end: 7),
-                              child: AnimatedCapsule(
-                                label: item.label,
-                                icon: item.icon,
-                                badgeText: _digits(filterCounts[item.id] ?? 0),
-                                selected: filter == item.id,
-                                compact: true,
-                                onTap: () => setState(() => filter = item.id),
-                              ),
-                            ),
+                          StatCard(
+                            label: _tr('در پیش', 'Remaining'),
+                            value: _digits(tasks.length - completed),
+                            countValue: tasks.length - completed,
+                            countFormatter: (v) => _digits(v),
+                            icon: Icons.bolt_rounded,
+                            color: primary,
+                          ),
+                          const SizedBox(width: 8),
+                          StatCard(
+                            label: _tr('انجام‌شده', 'Completed'),
+                            value: _digits(completed),
+                            countValue: completed,
+                            countFormatter: (v) => _digits(v),
+                            icon: Icons.check_circle_outline_rounded,
+                            color: AppColors.blueOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          StatCard(
+                            label: _tr('پیوستگی', 'Day streak'),
+                            value: _digits(streak),
+                            countValue: streak,
+                            countFormatter: (v) => _digits(v),
+                            icon: Icons.local_fire_department_outlined,
+                            color: AppColors.amberOf(context),
+                          ),
                         ],
                       ),
-                    ),
-                    if (categories.length > 1)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey(category),
-                          menuMaxHeight: 300,
-                          initialValue: categories.contains(category)
-                              ? category
-                              : null,
-                          decoration: InputDecoration(
-                            labelText: _tr('دسته‌بندی', 'Category'),
-                            suffixIcon: category == null
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(Icons.close, size: 17),
-                                    onPressed: () =>
-                                        setState(() => category = null),
-                                  ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('task-search'),
+                        onChanged: (value) => setState(() => query = value),
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          hintText: _tr(
+                            'جستجوی عنوان، توضیح، دسته یا برچسب…',
+                            'Search tasks, categories or tags…',
                           ),
-                          hint: Text(_tr('همهٔ دسته‌ها', 'All categories')),
-                          items: categories
-                              .map(
-                                (c) =>
-                                    DropdownMenuItem(value: c, child: Text(c)),
-                              )
-                              .toList(),
-                          onChanged: (v) => setState(() => category = v),
                         ),
                       ),
-                    SectionTitle(
-                      '${_tr('کارهای من', 'My tasks')} · ${_digits(filtered.length)}',
-                      action: _tr('افزودن', 'Add'),
-                      onTap: _editTask,
-                    ),
-                    if (filtered.isEmpty)
-                      EmptyState(
-                        icon: Icons.checklist_rounded,
-                        title: search.isEmpty && filter == 'all'
-                            ? _tr(
-                                'برای یک شروع کوچک آماده‌ای؟',
-                                'Ready for a fresh start?',
-                              )
-                            : _tr(
-                                'کاری با این فیلتر پیدا نشد',
-                                'No tasks match this filter',
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final item in <({String id, String label, IconData icon})>[
+                              (
+                                id: 'all',
+                                label: _tr('همه', 'All'),
+                                icon: Icons.apps_rounded,
                               ),
-                        subtitle: _tr(
-                          'عنوان، زمان و اولویت کار را انتخاب کن.',
-                          'Add a title, due date and priority.',
-                        ),
-                        action: _tr('کار جدید', 'New task'),
-                        onTap: _editTask,
-                      )
-                    else
-                      ...filtered.map(
-                        (task) => TaskTile(
-                          task: task,
-                          onToggle: () => _toggle(task),
-                          onDelete: () => _delete(task),
-                          onEdit: () => _editTask(task),
-                          english: ref.watch(languageProvider),
+                              (
+                                id: 'today',
+                                label: _tr('امروز', 'Today'),
+                                icon: Icons.today_rounded,
+                              ),
+                              (
+                                id: 'upcoming',
+                                label: _tr('در پیش', 'Upcoming'),
+                                icon: Icons.upcoming_rounded,
+                              ),
+                              (
+                                id: 'overdue',
+                                label: _tr('عقب‌افتاده', 'Overdue'),
+                                icon: Icons.warning_amber_rounded,
+                              ),
+                              (
+                                id: 'done',
+                                label: _tr('انجام‌شده', 'Completed'),
+                                icon: Icons.task_alt_rounded,
+                              ),
+                            ])
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(end: 7),
+                                child: AnimatedCapsule(
+                                  label: item.label,
+                                  icon: item.icon,
+                                  badgeText: _digits(filterCounts[item.id] ?? 0),
+                                  selected: filter == item.id,
+                                  compact: true,
+                                  onTap: () => setState(() => filter = item.id),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                    const SizedBox(height: 84),
+                      if (categories.length > 1 || allTags.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    end: 6,
+                                  ),
+                                  child: AnimatedCapsule(
+                                    label: _tr('همه', 'All'),
+                                    icon: Icons.filter_list_rounded,
+                                    selected:
+                                        activeCategory == null &&
+                                        activeTag == null,
+                                    compact: true,
+                                    onTap: () => setState(() {
+                                      category = null;
+                                      selectedTag = null;
+                                    }),
+                                  ),
+                                ),
+                                for (final c in categories)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 6,
+                                    ),
+                                    child: AnimatedCapsule(
+                                      label: c,
+                                      icon: Icons.folder_outlined,
+                                      selected: activeCategory == c,
+                                      compact: true,
+                                      onTap: () => setState(
+                                        () => category =
+                                            activeCategory == c ? null : c,
+                                      ),
+                                    ),
+                                  ),
+                                for (final tag in allTags)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 6,
+                                    ),
+                                    child: AnimatedCapsule(
+                                      label: '#$tag',
+                                      icon: Icons.label_outline_rounded,
+                                      accentColor: AppColors.purpleOf(context),
+                                      selected: activeTag == tag,
+                                      compact: true,
+                                      onTap: () => setState(
+                                        () => selectedTag =
+                                            activeTag == tag ? null : tag,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      SectionTitle(
+                        '${_tr('کارهای من', 'My tasks')} · ${_digits(filtered.length)}',
+                        action: _tr('افزودن', 'Add'),
+                        onTap: _editTask,
+                      ),
+                      if (filtered.isEmpty)
+                        EmptyState(
+                          icon: Icons.checklist_rounded,
+                          title:
+                              search.isEmpty &&
+                                  filter == 'all' &&
+                                  activeCategory == null &&
+                                  activeTag == null
+                              ? _tr(
+                                  'برای یک شروع کوچک آماده‌ای؟',
+                                  'Ready for a fresh start?',
+                                )
+                              : _tr(
+                                  'کاری با این فیلتر پیدا نشد',
+                                  'No tasks match this filter',
+                                ),
+                          subtitle: _tr(
+                            'عنوان، زمان و اولویت کار را انتخاب کن.',
+                            'Add a title, due date and priority.',
+                          ),
+                          action: _tr('کار جدید', 'New task'),
+                          onTap: _editTask,
+                        )
+                      else
+                        ...filtered.map((task) {
+                          final cfg = configs[task.id]!;
+                          return TaskTile(
+                            task: task,
+                            tags: cfg.tags,
+                            repeat: cfg.repeat,
+                            projectName: cfg.projectId != null
+                                ? projectNames[cfg.projectId]
+                                : null,
+                            onToggle: () => _toggle(task),
+                            onDelete: () => _delete(task),
+                            onEdit: () => _editTask(task),
+                            english: english,
+                          );
+                        }),
+                      const SizedBox(height: 84),
+                    ],
+                  );
+                },
+                error: (_, _) => Column(
+                  children: [
+                    Text(_tr('خواندن کارها ممکن نشد.', 'Could not load tasks.')),
+                    TextButton(
+                      onPressed: () => ref.invalidate(tasksProvider),
+                      child: Text(_tr('تلاش دوباره', 'Retry')),
+                    ),
                   ],
-                );
-              },
-              error: (_, _) => Column(
-                children: [
-                  Text(_tr('خواندن کارها ممکن نشد.', 'Could not load tasks.')),
-                  TextButton(
-                    onPressed: () => ref.invalidate(tasksProvider),
-                    child: Text(_tr('تلاش دوباره', 'Retry')),
-                  ),
-                ],
+                ),
+                loading: () => const Center(child: CircularProgressIndicator()),
               ),
-              loading: () => const Center(child: CircularProgressIndicator()),
-            ),
-      ),
-      if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
-          View.of(context).viewInsets.bottom == 0)
-        Positioned(
-          bottom: MediaQuery.paddingOf(context).bottom + 14,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: GlowingActionCapsule(
-              key: const Key('add-task'),
-              onPressed: _saving ? null : _editTask,
-              icon: Icons.add_rounded,
-              label: _tr('کار جدید', 'New task'),
+        ),
+        if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+            View.of(context).viewInsets.bottom == 0)
+          Positioned(
+            bottom: MediaQuery.paddingOf(context).bottom + 14,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: GlowingActionCapsule(
+                key: const Key('add-task'),
+                onPressed: _saving ? null : _editTask,
+                icon: Icons.add_rounded,
+                label: _tr('کار جدید', 'New task'),
+              ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 
   Future<void> _delete(Task task) async {
     try {
@@ -398,6 +479,8 @@ class _TasksPageState extends ConsumerState<TasksPage>
         final nextConfig = <String, dynamic>{
           'repeat': repeat,
           'tags': config['tags'] ?? '',
+          if ((config['projectId'] as String? ?? '').isNotEmpty)
+            'projectId': config['projectId'],
         };
         await db.savePreference('taskConfig:$nextId', jsonEncode(nextConfig));
         await db.savePreference(
@@ -464,25 +547,45 @@ class _TasksPageState extends ConsumerState<TasksPage>
   Future<void> _editTask([Task? task]) async {
     if (_saving) return;
     final db = ref.read(databaseProvider);
+    final english = ref.read(languageProvider);
+    final prefs =
+        ref.read(preferencesProvider).asData?.value ?? <AppPreference>[];
+    final projects =
+        ref.read(projectsProvider).asData?.value ?? <Project>[];
+    final existingTags = <String>{};
+    for (final pref in prefs) {
+      if (pref.key.startsWith('taskConfig:')) {
+        try {
+          final data = jsonDecode(pref.value) as Map<String, dynamic>;
+          existingTags.addAll(parseTaskTags(data['tags'] as String?));
+        } catch (_) {}
+      }
+    }
     final title = TextEditingController(text: task?.title ?? ''),
         detail = TextEditingController(text: task?.description ?? ''),
         categoryText = TextEditingController(
           text: task?.category ?? _tr('درسی', 'Study'),
         ),
-        tags = TextEditingController();
+        tagInput = TextEditingController();
     var priority = task?.priority ?? 'متوسط', repeat = 'none';
+    var selectedTags = <String>[];
+    String? projectId;
+    String? existingNextTaskId;
     DateTime? due = task?.dueAt;
     if (task != null) {
-      final p = await (db.select(
-        db.appPreferences,
-      )..where((p) => p.key.equals('taskConfig:${task.id}'))).getSingleOrNull();
-      if (p != null) {
-        try {
-          final data = jsonDecode(p.value) as Map<String, dynamic>;
-          repeat = data['repeat'] as String? ?? 'none';
-          tags.text = data['tags'] as String? ?? '';
-        } catch (_) {
-          /* Older tasks have no optional repeat metadata. */
+      final cfg = parseTaskConfig(prefs, task.id);
+      repeat = cfg.repeat;
+      selectedTags = [...cfg.tags];
+      projectId = cfg.projectId;
+      existingTags.addAll(cfg.tags);
+      for (final pref in prefs) {
+        if (pref.key == 'taskConfig:${task.id}') {
+          try {
+            final data = jsonDecode(pref.value) as Map<String, dynamic>;
+            final rawNext = (data['nextTaskId'] as String? ?? '').trim();
+            if (rawNext.isNotEmpty) existingNextTaskId = rawNext;
+          } catch (_) {}
+          break;
         }
       }
     }
@@ -490,226 +593,475 @@ class _TasksPageState extends ConsumerState<TasksPage>
       title.dispose();
       detail.dispose();
       categoryText.dispose();
-      tags.dispose();
+      tagInput.dispose();
       return;
     }
     final form = GlobalKey<FormState>();
-    final saved = await showDialog<bool>(
+    final saved = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => _DialogControllers(
-        controllers: [title, detail, categoryText, tags],
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DialogControllers(
+        controllers: [title, detail, categoryText, tagInput],
         child: StatefulBuilder(
-          builder: (context, setDialog) => AlertDialog(
-            title: Text(
-              task == null
-                  ? _tr('کار جدید', 'New task')
-                  : _tr('ویرایش کار', 'Edit task'),
-            ),
-            content: SizedBox(
-              width: 400,
-              child: SingleChildScrollView(
-                child: Form(
-                  key: form,
+          builder: (context, setSheet) {
+            final scheme = Theme.of(context).colorScheme;
+            final muted = AppColors.mutedOf(context);
+            void addTagFromInput() {
+              final added = parseTaskTags(tagInput.text);
+              if (added.isEmpty) return;
+              setSheet(() {
+                for (final t in added) {
+                  existingTags.add(t);
+                  if (!selectedTags.contains(t)) {
+                    selectedTags.add(t);
+                  }
+                }
+                tagInput.clear();
+              });
+            }
+
+            final sortedAllTags = existingTags.toList()..sort();
+            final categoryPresets = english
+                ? const ['Study', 'Homework', 'Exam', 'Personal']
+                : const ['درسی', 'تکلیف', 'آزمون', 'شخصی'];
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextFormField(
-                        key: const Key('task-title'),
-                        controller: title,
-                        autofocus: true,
-                        maxLength: 120,
-                        decoration: InputDecoration(
-                          labelText: _tr('عنوان', 'Title'),
-                        ),
-                        validator: (v) => v == null || v.trim().isEmpty
-                            ? _tr('عنوان را وارد کن.', 'Enter a title.')
-                            : null,
-                      ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: detail,
-                        maxLines: 3,
-                        maxLength: 2000,
-                        decoration: InputDecoration(
-                          labelText: _tr('توضیحات', 'Description'),
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).dividerColor,
+                          borderRadius: BorderRadius.circular(99),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: categoryText,
-                        maxLength: 50,
-                        decoration: InputDecoration(
-                          labelText: _tr('دسته‌بندی', 'Category'),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        menuMaxHeight: 300,
-                        initialValue: ['کم', 'متوسط', 'زیاد'].contains(priority)
-                            ? priority
-                            : 'متوسط',
-                        decoration: InputDecoration(
-                          labelText: _tr('اولویت', 'Priority'),
-                        ),
-                        items: ['کم', 'متوسط', 'زیاد']
-                            .asMap()
-                            .entries
-                            .map(
-                              (entry) => DropdownMenuItem(
-                                value: entry.value,
-                                child: Text(
-                                  ref.read(languageProvider)
-                                      ? ['Low', 'Medium', 'High'][entry.key]
-                                      : entry.value,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) =>
-                            setDialog(() => priority = v ?? priority),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        icon: const Icon(
-                          Icons.calendar_month_rounded,
-                          size: 18,
-                        ),
-                        label: Text(
-                          due == null
-                              ? _tr('انتخاب تاریخ شمسی', 'Choose a date')
-                              : formatJalali(due!),
-                        ),
-                        onPressed: () async {
-                          final picked = await pickJalaliTaskDate(
-                            context,
-                            initial: due,
-                            english: ref.read(languageProvider),
-                          );
-                          if (picked != null) {
-                            setDialog(
-                              () => due = DateTime(
-                                picked.year,
-                                picked.month,
-                                picked.day,
-                                due?.hour ?? 9,
-                                due?.minute ?? 0,
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      if (due != null)
-                        Row(
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                        child: Row(
                           children: [
                             Expanded(
-                              child: OutlinedButton.icon(
-                                icon: const Icon(
-                                  Icons.schedule_rounded,
-                                  size: 18,
+                              child: Text(
+                                task == null
+                                    ? _tr('کار جدید', 'New task')
+                                    : _tr('ویرایش کار', 'Edit task'),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
                                 ),
-                                label: Text(formatClock(due!)),
-                                onPressed: () async {
-                                  final picked = await showTimePicker(
-                                    context: context,
-                                    initialTime: TimeOfDay.fromDateTime(due!),
-                                  );
-                                  if (picked != null) {
-                                    setDialog(
-                                      () => due = DateTime(
-                                        due!.year,
-                                        due!.month,
-                                        due!.day,
-                                        picked.hour,
-                                        picked.minute,
-                                      ),
-                                    );
-                                  }
-                                },
                               ),
                             ),
                             IconButton(
-                              tooltip: _tr('حذف زمان', 'Remove due date'),
-                              onPressed: () => setDialog(() => due = null),
+                              onPressed: () =>
+                                  Navigator.pop(sheetContext, false),
                               icon: const Icon(Icons.close_rounded),
+                              tooltip: _tr('بستن', 'Close'),
                             ),
                           ],
                         ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        menuMaxHeight: 300,
-                        initialValue: repeat,
-                        decoration: InputDecoration(
-                          labelText: _tr('تکرار', 'Repeat'),
-                        ),
-                        items:
-                            <String, String>{
-                                  'none': _tr('بدون تکرار', 'Never'),
-                                  'daily': _tr('هر روز', 'Daily'),
-                                  'weekly': _tr('هر هفته', 'Weekly'),
-                                  'monthly': _tr('هر ماه', 'Monthly'),
-                                }.entries
-                                .map(
-                                  (e) => DropdownMenuItem(
-                                    value: e.key,
-                                    child: Text(e.value),
+                      ),
+                      const Divider(height: 1),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                          child: Form(
+                            key: form,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                TextFormField(
+                                  key: const Key('task-title'),
+                                  controller: title,
+                                  maxLength: 120,
+                                  decoration: InputDecoration(
+                                    labelText: _tr('عنوان', 'Title'),
+                                    prefixIcon: const Icon(
+                                      Icons.check_circle_outline_rounded,
+                                    ),
                                   ),
-                                )
-                                .toList(),
-                        onChanged: (v) => setDialog(() => repeat = v ?? 'none'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: tags,
-                        decoration: InputDecoration(
-                          labelText: _tr('برچسب‌ها', 'Tags'),
-                          hintText: _tr(
-                            'با ویرگول جدا کن',
-                            'Separate with commas',
+                                  validator: (v) => v == null || v.trim().isEmpty
+                                      ? _tr('عنوان را وارد کن.', 'Enter a title.')
+                                      : null,
+                                ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: detail,
+                                  maxLines: 3,
+                                  minLines: 2,
+                                  maxLength: 2000,
+                                  decoration: InputDecoration(
+                                    labelText: _tr('توضیحات', 'Description'),
+                                    alignLabelWithHint: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _tr('اولویت', 'Priority'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final item in [
+                                      (
+                                        id: 'کم',
+                                        label: _tr('کم', 'Low'),
+                                        color: AppColors.blueOf(context),
+                                      ),
+                                      (
+                                        id: 'متوسط',
+                                        label: _tr('متوسط', 'Medium'),
+                                        color: AppColors.amberOf(context),
+                                      ),
+                                      (
+                                        id: 'زیاد',
+                                        label: _tr('زیاد', 'High'),
+                                        color: AppColors.redOf(context),
+                                      ),
+                                    ])
+                                      AnimatedCapsule(
+                                        label: item.label,
+                                        icon: Icons.flag_outlined,
+                                        accentColor: item.color,
+                                        selected: priority == item.id,
+                                        compact: true,
+                                        onTap: () =>
+                                            setSheet(() => priority = item.id),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: categoryText,
+                                  maxLength: 50,
+                                  decoration: InputDecoration(
+                                    labelText: _tr('دسته‌بندی', 'Category'),
+                                    prefixIcon: const Icon(
+                                      Icons.folder_outlined,
+                                    ),
+                                  ),
+                                ),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final preset in categoryPresets)
+                                      ActionChip(
+                                        label: Text(
+                                          preset,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        onPressed: () => setSheet(
+                                          () => categoryText.text = preset,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _tr('برچسب‌ها', 'Tags'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                if (sortedAllTags.isNotEmpty) ...[
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final tag in sortedAllTags)
+                                        AnimatedCapsule(
+                                          label: '#$tag',
+                                          accentColor: AppColors.purpleOf(
+                                            context,
+                                          ),
+                                          selected: selectedTags.contains(tag),
+                                          compact: true,
+                                          onTap: () => setSheet(() {
+                                            if (selectedTags.contains(tag)) {
+                                              selectedTags.remove(tag);
+                                            } else {
+                                              selectedTags.add(tag);
+                                            }
+                                          }),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: tagInput,
+                                        decoration: InputDecoration(
+                                          hintText: _tr(
+                                            'برچسب جدید (مثلاً امتحان، فصل۱)…',
+                                            'Add tag (e.g. exam, ch1)…',
+                                          ),
+                                          isDense: true,
+                                        ),
+                                        onSubmitted: (_) => addTagFromInput(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    IconButton.filledTonal(
+                                      onPressed: addTagFromInput,
+                                      icon: const Icon(Icons.add_rounded),
+                                      tooltip: _tr('افزودن برچسب', 'Add tag'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _tr('تاریخ و ساعت', 'Schedule'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      icon: const Icon(
+                                        Icons.calendar_month_rounded,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        due == null
+                                            ? _tr(
+                                                'انتخاب تاریخ شمسی',
+                                                'Choose Jalali date',
+                                              )
+                                            : formatJalali(due!),
+                                      ),
+                                      onPressed: () async {
+                                        final picked = await pickJalaliTaskDate(
+                                          context,
+                                          initial: due,
+                                          english: english,
+                                        );
+                                        if (picked != null && context.mounted) {
+                                          setSheet(
+                                            () => due = DateTime(
+                                              picked.year,
+                                              picked.month,
+                                              picked.day,
+                                              due?.hour ?? 9,
+                                              due?.minute ?? 0,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                    if (due != null) ...[
+                                      OutlinedButton.icon(
+                                        icon: const Icon(
+                                          Icons.schedule_rounded,
+                                          size: 18,
+                                        ),
+                                        label: Text(formatClock(due!)),
+                                        onPressed: () async {
+                                          final picked = await showTimePicker(
+                                            context: context,
+                                            initialTime: TimeOfDay.fromDateTime(
+                                              due!,
+                                            ),
+                                          );
+                                          if (picked != null && context.mounted) {
+                                            setSheet(
+                                              () => due = DateTime(
+                                                due!.year,
+                                                due!.month,
+                                                due!.day,
+                                                picked.hour,
+                                                picked.minute,
+                                              ),
+                                            );
+                                          }
+                                        },
+                                      ),
+                                      IconButton(
+                                        tooltip: _tr(
+                                          'حذف زمان',
+                                          'Remove due date',
+                                        ),
+                                        onPressed: () =>
+                                            setSheet(() => due = null),
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  _tr('تکرار', 'Repeat'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 7,
+                                  runSpacing: 7,
+                                  children: [
+                                    for (final r in [
+                                      (
+                                        id: 'none',
+                                        label: _tr('بدون تکرار', 'Never'),
+                                      ),
+                                      (
+                                        id: 'daily',
+                                        label: _tr('هر روز', 'Daily'),
+                                      ),
+                                      (
+                                        id: 'weekly',
+                                        label: _tr('هر هفته', 'Weekly'),
+                                      ),
+                                      (
+                                        id: 'monthly',
+                                        label: _tr('هر ماه', 'Monthly'),
+                                      ),
+                                    ])
+                                      AnimatedCapsule(
+                                        label: r.label,
+                                        icon: Icons.repeat_rounded,
+                                        selected: repeat == r.id,
+                                        compact: true,
+                                        onTap: () =>
+                                            setSheet(() => repeat = r.id),
+                                      ),
+                                  ],
+                                ),
+                                if (repeat != 'none')
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Text(
+                                      _tr(
+                                        'پس از انجام، کار بعدی با همین تنظیمات ساخته می‌شود.',
+                                        'Completing this task creates its next occurrence.',
+                                      ),
+                                      style: TextStyle(
+                                        color: muted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                if (projects.isNotEmpty) ...[
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    _tr('اتصال به پروژه', 'Link to project'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 7,
+                                    runSpacing: 7,
+                                    children: [
+                                      AnimatedCapsule(
+                                        label: _tr('بدون پروژه', 'None'),
+                                        selected: projectId == null,
+                                        compact: true,
+                                        onTap: () =>
+                                            setSheet(() => projectId = null),
+                                      ),
+                                      for (final proj in projects)
+                                        AnimatedCapsule(
+                                          label: proj.name,
+                                          icon: Icons.folder_copy_outlined,
+                                          selected: projectId == proj.id,
+                                          compact: true,
+                                          onTap: () => setSheet(
+                                            () => projectId =
+                                                projectId == proj.id
+                                                ? null
+                                                : proj.id,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      if (repeat != 'none')
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            _tr(
-                              'پس از انجام، کار بعدی با همین تنظیمات ساخته می‌شود.',
-                              'Completing this task creates its next occurrence.',
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.pop(sheetContext, false),
+                              child: Text(_tr('انصراف', 'Cancel')),
                             ),
-                            style: TextStyle(
-                              color: AppColors.mutedOf(context),
-                              fontSize: 11,
+                            const Spacer(),
+                            FilledButton.icon(
+                              key: const Key('save-task'),
+                              onPressed: () {
+                                addTagFromInput();
+                                if (form.currentState!.validate()) {
+                                  Navigator.pop(sheetContext, true);
+                                }
+                              },
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: Text(_tr('ذخیره', 'Save')),
                             ),
-                          ),
+                          ],
                         ),
+                      ),
                     ],
                   ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(_tr('انصراف', 'Cancel')),
-              ),
-              FilledButton(
-                key: const Key('save-task'),
-                onPressed: () {
-                  if (form.currentState!.validate()) {
-                    Navigator.pop(context, true);
-                  }
-                },
-                child: Text(_tr('ذخیره', 'Save')),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
     final titleValue = title.text.trim(),
         detailValue = detail.text.trim(),
         categoryValue = categoryText.text.trim(),
-        tagsValue = tags.text.trim();
+        tagsValue = selectedTags.join(', ');
     if (saved != true || !mounted) return;
     setState(() => _saving = true);
     try {
@@ -748,7 +1100,12 @@ class _TasksPageState extends ConsumerState<TasksPage>
         }
         await db.savePreference(
           'taskConfig:$id',
-          jsonEncode({'repeat': repeat, 'tags': tagsValue}),
+          jsonEncode({
+            'repeat': repeat,
+            'tags': tagsValue,
+            'projectId': ?projectId,
+            if (repeat != 'none') 'nextTaskId': ?existingNextTaskId,
+          }),
         );
       });
       await PlatformServices.cancelTask(id);
@@ -886,11 +1243,17 @@ class TaskTile extends StatelessWidget {
     required this.onToggle,
     required this.onDelete,
     required this.onEdit,
+    this.tags = const [],
+    this.repeat = 'none',
+    this.projectName,
     this.english = false,
     super.key,
   });
   final Task task;
   final VoidCallback onToggle, onDelete, onEdit;
+  final List<String> tags;
+  final String repeat;
+  final String? projectName;
   final bool english;
   @override
   Widget build(BuildContext context) {
@@ -913,6 +1276,12 @@ class TaskTile extends StatelessWidget {
               }[task.priority] ??
               task.priority
         : task.priority;
+    final repeatLabel = switch (repeat) {
+      'daily' => english ? 'Daily' : 'هر روز',
+      'weekly' => english ? 'Weekly' : 'هر هفته',
+      'monthly' => english ? 'Monthly' : 'هر ماه',
+      _ => null,
+    };
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -979,6 +1348,24 @@ class TaskTile extends StatelessWidget {
                           color: color,
                           icon: Icons.flag_outlined,
                         ),
+                        if (projectName != null)
+                          MiniCapsuleBadge(
+                            label: projectName!,
+                            color: AppColors.blueOf(context),
+                            icon: Icons.folder_copy_outlined,
+                          ),
+                        if (repeatLabel != null)
+                          MiniCapsuleBadge(
+                            label: repeatLabel,
+                            color: AppColors.amberOf(context),
+                            icon: Icons.repeat_rounded,
+                          ),
+                        for (final tag in tags)
+                          MiniCapsuleBadge(
+                            label: '#$tag',
+                            color: AppColors.purpleOf(context),
+                            icon: Icons.label_outline_rounded,
+                          ),
                         if (task.dueAt != null)
                           MiniCapsuleBadge(
                             label:
@@ -1009,6 +1396,107 @@ class TaskTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DailyQuestBanner extends StatelessWidget {
+  const _DailyQuestBanner({
+    required this.tasks,
+    required this.sessions,
+    required this.prefs,
+    required this.english,
+    required this.onTap,
+  });
+
+  final List<Task> tasks;
+  final List<StudySession> sessions;
+  final List<AppPreference> prefs;
+  final bool english;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final quests = computeDailyQuests(
+      tasks: tasks,
+      sessions: sessions,
+      prefs: prefs,
+      english: english,
+    );
+    final doneCount = quests.where((q) => q.completed).length;
+    final progress = quests.isEmpty ? 0.0 : doneCount / quests.length;
+    final purple = AppColors.purpleOf(context);
+    final muted = AppColors.mutedOf(context);
+    return InkWell(
+      key: const Key('daily-quest-card'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: purple.withValues(alpha: .28)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: purple.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(Icons.emoji_events_rounded, color: purple, size: 19),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          english
+                              ? 'Daily quests & habits'
+                              : 'مأموریت‌های امروز و عادت‌ها',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        english
+                            ? '$doneCount/${quests.length}'
+                            : '${faDigits(doneCount)}/${faDigits(quests.length)}',
+                        style: TextStyle(
+                          color: purple,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 5,
+                      color: purple,
+                      backgroundColor: purple.withValues(alpha: .15),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.chevron_right_rounded, color: muted, size: 20),
+          ],
         ),
       ),
     );

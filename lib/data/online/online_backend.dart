@@ -6,11 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../local/app_database.dart';
 import '../repositories/providers.dart';
+import 'cloudflare_backend.dart';
 import 'user_profile.dart';
+export 'cloudflare_backend.dart';
 export 'user_profile.dart';
+
+const kDefaultCloudflareApiUrl = 'https://rahyar-api.amirwoolyt.workers.dev';
 
 class OnlineConfig {
   const OnlineConfig({
+    this.cloudflareApiUrl = const String.fromEnvironment(
+      'CLOUDFLARE_API_URL',
+      defaultValue: kDefaultCloudflareApiUrl,
+    ),
     this.endpoint = const String.fromEnvironment('APPWRITE_ENDPOINT'),
     this.projectId = const String.fromEnvironment('APPWRITE_PROJECT_ID'),
     this.databaseId = const String.fromEnvironment(
@@ -18,8 +26,22 @@ class OnlineConfig {
       defaultValue: 'rahyar',
     ),
   });
-  final String endpoint, projectId, databaseId;
-  bool get enabled {
+  final String cloudflareApiUrl, endpoint, projectId, databaseId;
+
+  bool get hasValidCloudflareUrl {
+    final uri = Uri.tryParse(cloudflareApiUrl.trim());
+    if (uri == null || uri.host.isEmpty || uri.hasQuery || uri.hasFragment) {
+      return false;
+    }
+    if (uri.scheme == 'https') return true;
+    if (uri.scheme == 'http' &&
+        (uri.host == 'localhost' || uri.host == '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  }
+
+  bool get hasValidAppwriteConfig {
     final uri = Uri.tryParse(endpoint);
     return uri != null &&
         uri.scheme == 'https' &&
@@ -30,6 +52,17 @@ class OnlineConfig {
         projectId.isNotEmpty &&
         databaseId.isNotEmpty;
   }
+
+  bool get useCloudflare {
+    // Honor explicit Appwrite configuration when CLOUDFLARE_API_URL is not overridden.
+    if (endpoint.isNotEmpty && cloudflareApiUrl == kDefaultCloudflareApiUrl) {
+      return false;
+    }
+    return hasValidCloudflareUrl;
+  }
+
+  bool get enabled =>
+      useCloudflare || (endpoint.isNotEmpty && hasValidAppwriteConfig);
 }
 
 class CloudUser {
@@ -98,7 +131,13 @@ final onlineConfigProvider = Provider<OnlineConfig>(
 final onlineBackendProvider = Provider<OnlineBackend?>((ref) {
   final config = ref.watch(onlineConfigProvider);
   if (!config.enabled) return null;
-  return AppwriteBackend(config, ref.read(databaseProvider));
+  final db = ref.read(databaseProvider);
+  if (config.useCloudflare) {
+    final backend = CloudflareBackend(config, db);
+    ref.onDispose(backend.close);
+    return backend;
+  }
+  return AppwriteBackend(config, db);
 });
 final cloudUserProvider = FutureProvider<CloudUser?>((ref) async {
   final backend = ref.watch(onlineBackendProvider);
@@ -194,6 +233,36 @@ String onlineError(Object error, {bool english = false}) {
     return english
         ? 'The entered value is not valid.'
         : 'مقدار واردشده معتبر نیست.';
+  }
+  if (error is CloudflareApiException) {
+    if (error.statusCode == 429) {
+      return english
+          ? 'Too many requests; please wait a moment and try again.'
+          : 'درخواست‌ها زیاد شده؛ کمی صبر کن و دوباره تلاش کن.';
+    }
+    if (error.statusCode == 401) {
+      return english
+          ? 'Invalid or expired code, or you need to sign in again.'
+          : 'کد نامعتبر یا منقضی است، یا باید دوباره وارد حساب شوی.';
+    }
+    if (error.statusCode == 403) {
+      return english
+          ? 'Not enough permissions; check your sign-in and account rules.'
+          : 'دسترسی کافی نیست؛ ورود و مجوزهای حساب را بررسی کن.';
+    }
+    if (error.statusCode == 404) {
+      return english
+          ? 'Online service is not ready yet; check service configuration.'
+          : 'سرویس آنلاین آماده نیست؛ تنظیمات سرویس را بررسی کن.';
+    }
+    if (error.statusCode == 409) {
+      return english ? 'This item already exists.' : 'این مورد قبلاً ثبت شده است.';
+    }
+    if (error.statusCode == 400) {
+      return english
+          ? 'The entered value is not valid.'
+          : 'مقدار واردشده معتبر نیست.';
+    }
   }
   if (error is AppwriteException) {
     if (error.code == 429) {

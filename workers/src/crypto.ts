@@ -84,3 +84,45 @@ export async function deterministicPairId(
   const hex = bytesToHex(hash.subarray(0, 16));
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
+
+const PBKDF2_ITERATIONS = 100_000;
+
+export function generateSaltHex(byteLength = 16): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+/**
+ * Hashes a password using Web Crypto PBKDF2-SHA256 with a per-user random salt.
+ */
+export async function hashPassword(password: string, saltHex: string): Promise<string> {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: encoder.encode(saltHex),
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return bytesToHex(new Uint8Array(derived));
+}
+
+export async function verifyPassword(
+  password: string,
+  saltHex: string,
+  expectedHash: string,
+): Promise<boolean> {
+  if (!saltHex || !expectedHash) return false;
+  const computed = await hashPassword(password, saltHex);
+  return constantTimeEqual(computed, expectedHash);
+}

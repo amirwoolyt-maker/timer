@@ -8,6 +8,7 @@ import 'package:rahyar/data/local/app_database.dart';
 import 'package:rahyar/data/online/online_backend.dart';
 import 'package:rahyar/data/repositories/providers.dart';
 import 'package:rahyar/main.dart';
+import 'package:rahyar/features/online/account_page.dart';
 import 'package:rahyar/features/online/profile_setup_page.dart';
 import 'support/fake_online_backend.dart';
 
@@ -185,8 +186,9 @@ void main() {
       final backend = FakeOnlineBackend()..offline = true;
       await mount(tester, db, backend);
       await pumpData(tester);
-      expect(find.text('بررسی حساب انجام نشد'), findsOneWidget);
-      await tester.tap(find.text('ادامه با ابزارهای آفلاین'));
+      expect(find.byType(AccountPage), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('auth-continue-offline')));
+      await tester.tap(find.byKey(const Key('auth-continue-offline')));
       await pumpData(tester);
       expect(find.byType(AppShell), findsOneWidget);
       final container = ProviderScope.containerOf(

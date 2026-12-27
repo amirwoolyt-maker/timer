@@ -1,6 +1,10 @@
 import { corsHeaders, errorResponse, jsonResponse, logEvent } from './http';
 import {
+  handleForgotPassword,
   handleGetMe,
+  handleLogin,
+  handleRegister,
+  handleResetPassword,
   handleSendCode,
   handleSignOut,
   handleUpdateProfile,
@@ -44,6 +48,18 @@ export default {
       }
 
       // Auth routes
+      if (method === 'POST' && path === '/auth/register') {
+        return await handleRegister(request, env);
+      }
+      if (method === 'POST' && path === '/auth/login') {
+        return await handleLogin(request, env);
+      }
+      if (method === 'POST' && path === '/auth/forgot-password') {
+        return await handleForgotPassword(request, env);
+      }
+      if (method === 'POST' && path === '/auth/reset-password') {
+        return await handleResetPassword(request, env);
+      }
       if (method === 'POST' && path === '/auth/send-code') {
         return await handleSendCode(request, env);
       }

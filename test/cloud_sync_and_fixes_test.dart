@@ -271,6 +271,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final otpSwitch = find.byKey(const Key('auth-otp-switch'));
+    await tester.ensureVisible(otpSwitch);
+    await tester.tap(otpSwitch);
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byType(TextField).first, 'student@example.com');
     await tester.tap(find.byType(FilledButton).first);
     await tester.pumpAndSettle();

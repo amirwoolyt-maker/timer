@@ -8,27 +8,273 @@ import '../../core/widgets/rahyar_logo.dart';
 import '../../data/online/online_backend.dart';
 import 'profile_setup_page.dart';
 
+enum _AuthMode { login, register, forgot, otp }
+
 class AccountPage extends ConsumerStatefulWidget {
-  const AccountPage({super.key});
+  const AccountPage({this.onContinueOffline, super.key});
+  final VoidCallback? onContinueOffline;
   @override
   ConsumerState<AccountPage> createState() => _AccountPageState();
 }
 
 class _AccountPageState extends ConsumerState<AccountPage> {
-  final _email = TextEditingController(), _code = TextEditingController();
+  final _email = TextEditingController(),
+      _code = TextEditingController(),
+      _password = TextEditingController(),
+      _confirmPassword = TextEditingController(),
+      _name = TextEditingController(),
+      _newPassword = TextEditingController();
+  _AuthMode? _modeOverride;
   EmailChallenge? _challenge;
+  bool _resetCodeSent = false;
+  bool _obscurePassword = true,
+      _obscureConfirm = true,
+      _obscureNewPassword = true;
   Timer? _timer;
   DateTime? _resendAt;
   String? _error, _notice;
   bool _busy = false;
   int get _remaining =>
       (_resendAt?.difference(DateTime.now()).inSeconds ?? 0).clamp(0, 60);
+
+  _AuthMode _currentMode(OnlineBackend? backend) {
+    if (_modeOverride != null) return _modeOverride!;
+    return backend is CloudflareBackend ? _AuthMode.login : _AuthMode.otp;
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
     _email.dispose();
     _code.dispose();
+    _password.dispose();
+    _confirmPassword.dispose();
+    _name.dispose();
+    _newPassword.dispose();
     super.dispose();
+  }
+
+  void _switchMode(_AuthMode next) {
+    if (_busy) return;
+    setState(() {
+      _modeOverride = next;
+      _error = null;
+      _notice = null;
+      _challenge = null;
+      _resetCodeSent = false;
+      _code.clear();
+    });
+  }
+
+  int _passwordStrength(String value) {
+    var score = 0;
+    if (value.length >= 8) score++;
+    if (RegExp(r'[A-Z]').hasMatch(value) && RegExp(r'[a-z]').hasMatch(value)) {
+      score++;
+    }
+    if (RegExp(r'[0-9]').hasMatch(value)) score++;
+    if (RegExp(r'[^A-Za-z0-9]').hasMatch(value)) score++;
+    return score;
+  }
+
+  Future<void> _submitPasswordLogin() async {
+    final english = ref.read(languageProvider);
+    if (_busy) return;
+    final email = normalizeEmail(_email.text);
+    final password = _password.text;
+    if (!validEmail(email)) {
+      setState(
+        () => _error = english
+            ? 'Enter a valid email address.'
+            : 'یک نشانی ایمیل معتبر وارد کن.',
+      );
+      return;
+    }
+    if (password.isEmpty) {
+      setState(
+        () => _error = english
+            ? 'Enter your password.'
+            : 'رمز عبور را وارد کن.',
+      );
+      return;
+    }
+    final backend = ref.read(onlineBackendProvider);
+    if (backend == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await backend.loginWithPassword(email: email, password: password);
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      ref.invalidate(cloudUserProvider);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitPasswordRegister() async {
+    final english = ref.read(languageProvider);
+    if (_busy) return;
+    final email = normalizeEmail(_email.text);
+    final password = _password.text;
+    final confirm = _confirmPassword.text;
+    if (!validEmail(email)) {
+      setState(
+        () => _error = english
+            ? 'Enter a valid email address.'
+            : 'یک نشانی ایمیل معتبر وارد کن.',
+      );
+      return;
+    }
+    if (password.length < 8) {
+      setState(
+        () => _error = english
+            ? 'Password must be at least 8 characters.'
+            : 'رمز عبور باید حداقل ۸ کاراکتر باشد.',
+      );
+      return;
+    }
+    if (password != confirm) {
+      setState(
+        () => _error = english
+            ? 'Passwords do not match.'
+            : 'رمز عبور و تکرار آن یکسان نیستند.',
+      );
+      return;
+    }
+    final backend = ref.read(onlineBackendProvider);
+    if (backend == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await backend.registerWithPassword(
+        email: email,
+        password: password,
+        name: _name.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      ref.invalidate(cloudUserProvider);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sendResetCode() async {
+    final english = ref.read(languageProvider);
+    if (_busy || _remaining > 0) return;
+    final email = normalizeEmail(_email.text);
+    if (!validEmail(email)) {
+      setState(
+        () => _error = english
+            ? 'Enter a valid email address.'
+            : 'یک نشانی ایمیل معتبر وارد کن.',
+      );
+      return;
+    }
+    final backend = ref.read(onlineBackendProvider);
+    if (backend == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final challenge = await backend.requestPasswordReset(email);
+      if (!mounted) return;
+      final hasDevCode = RegExp(r'^\d{6}$').hasMatch(challenge.phrase);
+      setState(() {
+        _resetCodeSent =
+            !(challenge.delivery == 'pending_email_config' && !hasDevCode);
+        _resendAt = DateTime.now().add(const Duration(seconds: 60));
+        if (challenge.delivery == 'pending_email_config' && !hasDevCode) {
+          _notice = english
+              ? 'Email delivery (RESEND_API_KEY) is not configured on the server yet, so reset emails cannot be sent right now.'
+              : 'ارسال ایمیل بازیابی در سرور هنوز فعال نشده است (RESEND_API_KEY)؛ فعلاً امکان ارسال کد بازیابی نیست.';
+        } else if (hasDevCode) {
+          _notice = english
+              ? 'Test reset code: ${challenge.phrase}'
+              : 'کد بازیابی آزمایشی: ${challenge.phrase}';
+        } else {
+          _notice = english
+              ? 'Reset code sent! Check your inbox and Spam folder.'
+              : 'کد بازیابی به ایمیلت ارسال شد؛ پوشهٔ Spam را هم بررسی کن.';
+        }
+      });
+      _timer?.cancel();
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || _remaining == 0) timer.cancel();
+        if (mounted) setState(() {});
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitPasswordReset() async {
+    final english = ref.read(languageProvider);
+    if (_busy) return;
+    final email = normalizeEmail(_email.text);
+    final code = normalizeEmailCode(_code.text);
+    final nextPassword = _newPassword.text;
+    if (!validEmail(email) || !RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(
+        () => _error = english
+            ? 'Enter your email and the 6-digit reset code.'
+            : 'ایمیل و کد شش‌رقمی بازیابی را وارد کن.',
+      );
+      return;
+    }
+    if (nextPassword.length < 8) {
+      setState(
+        () => _error = english
+            ? 'New password must be at least 8 characters.'
+            : 'رمز عبور جدید باید حداقل ۸ کاراکتر باشد.',
+      );
+      return;
+    }
+    final backend = ref.read(onlineBackendProvider);
+    if (backend == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await backend.resetPassword(
+        email: email,
+        code: code,
+        newPassword: nextPassword,
+      );
+      if (!mounted) return;
+      _timer?.cancel();
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      ref.invalidate(cloudUserProvider);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = onlineError(error, english: english));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _send() async {
@@ -183,16 +429,59 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   );
 
   Widget _login(BuildContext context) {
+    final backend = ref.watch(onlineBackendProvider);
+    final mode = _currentMode(backend);
     final verifying = _challenge != null;
     final english = ref.watch(languageProvider);
     final primary = Theme.of(context).colorScheme.primary;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final strength = _passwordStrength(_password.text);
+    final strengthColor = strength <= 1
+        ? AppColors.redOf(context)
+        : strength == 2
+        ? AppColors.amberOf(context)
+        : const Color(0xFF10B981);
+    final strengthLabel = strength <= 1
+        ? (english ? 'Weak' : 'ضعیف')
+        : strength == 2
+        ? (english ? 'Medium' : 'متوسط')
+        : (english ? 'Strong' : 'قوی');
+
+    Widget modeTab({
+      required Key key,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) => Expanded(
+      child: GestureDetector(
+        key: key,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13.5,
+              color: selected ? Colors.white : muted,
+            ),
+          ),
+        ),
+      ),
+    );
+
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         24,
-        28,
         24,
-        30 + MediaQuery.paddingOf(context).bottom,
+        24,
+        28 + MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,7 +489,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const RahyarLogo(size: 46, showBadge: true),
+              const RahyarLogo(size: 50, showBadge: true),
               const SizedBox(width: 12),
               Text(
                 english ? 'Rahyar' : 'راهیار',
@@ -211,89 +500,29 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Text(
             english
                 ? 'For the days you want to move forward'
                 : 'برای روزهایی که می‌خواهی جلوتر بروی',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, height: 1.8),
+            style: TextStyle(fontSize: 12.5, color: muted, height: 1.7),
           ),
-          const SizedBox(height: 28),
-          Center(
-            child: SizedBox(
-              width: 124,
-              height: 124,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: primary.withValues(alpha: .16)),
-                    ),
-                  ),
-                  Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [
-                          primary.withValues(alpha: .25),
-                          const Color(0xFF7066D9).withValues(alpha: .16),
-                        ],
-                      ),
-                      border: Border.all(color: primary.withValues(alpha: .3)),
-                    ),
-                    child: Icon(
-                      verifying
-                          ? Icons.mark_email_read_outlined
-                          : Icons.alternate_email_rounded,
-                      size: 47,
-                      color: primary,
-                    ),
-                  ),
-                  Positioned(
-                    left: 2,
-                    top: 12,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Theme.of(context).colorScheme.surface,
-                        border: Border.all(
-                          color: primary.withValues(alpha: .25),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.star_rounded,
-                        color: AppColors.amberOf(context),
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 22),
           AnimatedSize(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 220),
+            duration: const Duration(milliseconds: 220),
             alignment: Alignment.topCenter,
             child: Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
                 color: Theme.of(
                   context,
-                ).colorScheme.surface.withValues(alpha: .94),
+                ).colorScheme.surface.withValues(alpha: .95),
                 borderRadius: BorderRadius.circular(28),
                 border: Border.all(color: primary.withValues(alpha: .22)),
                 boxShadow: [
                   BoxShadow(
-                    color: primary.withValues(alpha: .04),
+                    color: primary.withValues(alpha: .06),
                     blurRadius: 32,
                     offset: const Offset(0, 12),
                   ),
@@ -302,8 +531,395 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (mode == _AuthMode.login ||
+                      mode == _AuthMode.register) ...[
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: .08),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Row(
+                        children: [
+                          modeTab(
+                            key: const Key('auth-tab-login'),
+                            label: english ? 'Sign in' : 'ورود',
+                            selected: mode == _AuthMode.login,
+                            onTap: () => _switchMode(_AuthMode.login),
+                          ),
+                          modeTab(
+                            key: const Key('auth-tab-register'),
+                            label: english ? 'Create account' : 'ثبت‌نام',
+                            selected: mode == _AuthMode.register,
+                            onTap: () => _switchMode(_AuthMode.register),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      mode == _AuthMode.login
+                          ? (english ? 'Welcome back' : 'دوباره خوش آمدی')
+                          : (english ? 'Create your account' : 'ساخت حساب کاربری'),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      mode == _AuthMode.login
+                          ? (english
+                                ? 'Sign in with your email and password to sync your progress.'
+                                : 'با ایمیل و رمز عبور وارد شو تا تمام اطلاعاتت همگام‌سازی شود.')
+                          : (english
+                                ? 'Register once, then complete your profile (age, grade, avatar) on the next step.'
+                                : 'حساب کاربری‌ات را بساز؛ در مرحله بعد پروفایل و آواتارت را تنظیم می‌کنی.'),
+                      style: TextStyle(fontSize: 12, color: muted, height: 1.7),
+                    ),
+                    const SizedBox(height: 18),
+                    if (mode == _AuthMode.register) ...[
+                      TextField(
+                        key: const Key('auth-name'),
+                        controller: _name,
+                        enabled: !_busy,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: english
+                              ? 'Display name (optional)'
+                              : 'نام نمایشی (اختیاری)',
+                          prefixIcon: const Icon(Icons.person_outline_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      key: const Key('account-email'),
+                      controller: _email,
+                      enabled: !_busy,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: InputDecoration(
+                        labelText: english ? 'Email address' : 'آدرس ایمیل',
+                        hintText: 'you@example.com',
+                        prefixIcon: const Icon(Icons.alternate_email_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('auth-password'),
+                      controller: _password,
+                      enabled: !_busy,
+                      obscureText: _obscurePassword,
+                      textDirection: TextDirection.ltr,
+                      autofillHints: [
+                        mode == _AuthMode.login
+                            ? AutofillHints.password
+                            : AutofillHints.newPassword,
+                      ],
+                      onChanged: (_) {
+                        if (mode == _AuthMode.register) setState(() {});
+                      },
+                      onSubmitted: (_) => mode == _AuthMode.login
+                          ? _submitPasswordLogin()
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: english ? 'Password' : 'رمز عبور',
+                        prefixIcon: const Icon(Icons.lock_outline_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? (english ? 'Show password' : 'نمایش رمز')
+                              : (english ? 'Hide password' : 'مخفی کردن رمز'),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (mode == _AuthMode.register &&
+                        _password.text.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: (strength / 4).clamp(0.15, 1.0),
+                                minHeight: 5,
+                                color: strengthColor,
+                                backgroundColor: strengthColor.withValues(
+                                  alpha: .15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            strengthLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: strengthColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (mode == _AuthMode.register) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('auth-confirm-password'),
+                        controller: _confirmPassword,
+                        enabled: !_busy,
+                        obscureText: _obscureConfirm,
+                        textDirection: TextDirection.ltr,
+                        onSubmitted: (_) => _submitPasswordRegister(),
+                        decoration: InputDecoration(
+                          labelText: english
+                              ? 'Confirm password'
+                              : 'تکرار رمز عبور',
+                          prefixIcon: const Icon(Icons.lock_reset_rounded),
+                          suffixIcon: IconButton(
+                            onPressed: () => setState(
+                              () => _obscureConfirm = !_obscureConfirm,
+                            ),
+                            icon: Icon(
+                              _obscureConfirm
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (mode == _AuthMode.login)
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton(
+                          key: const Key('auth-forgot-link'),
+                          onPressed: _busy
+                              ? null
+                              : () => _switchMode(_AuthMode.forgot),
+                          child: Text(
+                            english
+                                ? 'Forgot password?'
+                                : 'فراموشی رمز عبور؟',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 18),
+                    FilledButton.icon(
+                      key: const Key('auth-submit'),
+                      onPressed: _busy
+                          ? null
+                          : mode == _AuthMode.login
+                          ? _submitPasswordLogin
+                          : _submitPasswordRegister,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      icon: Icon(
+                        mode == _AuthMode.login
+                            ? Icons.login_rounded
+                            : Icons.person_add_alt_1_rounded,
+                        size: 20,
+                      ),
+                      label: Text(
+                        mode == _AuthMode.login
+                            ? (english ? 'Sign in to Rahyar' : 'ورود به راهیار')
+                            : (english ? 'Create account' : 'ثبت‌نام و ادامه'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          mode == _AuthMode.login
+                              ? (english ? 'No account?' : 'حساب نداری؟')
+                              : (english
+                                    ? 'Already have an account?'
+                                    : 'قبلاً ثبت‌نام کرده‌ای؟'),
+                          style: TextStyle(fontSize: 12, color: muted),
+                        ),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _switchMode(
+                                  mode == _AuthMode.login
+                                      ? _AuthMode.register
+                                      : _AuthMode.login,
+                                ),
+                          child: Text(
+                            mode == _AuthMode.login
+                                ? (english ? 'Sign up' : 'ثبت‌نام کن')
+                                : (english ? 'Sign in' : 'وارد شو'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    TextButton.icon(
+                      key: const Key('auth-otp-switch'),
+                      onPressed: _busy
+                          ? null
+                          : () => _switchMode(_AuthMode.otp),
+                      icon: const Icon(Icons.mark_email_read_outlined, size: 16),
+                      label: Text(
+                        english
+                            ? 'Sign in with email code (OTP)'
+                            : 'ورود با کد یکبارمصرف ایمیل',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ] else if (mode == _AuthMode.forgot) ...[
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _switchMode(_AuthMode.login),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        Expanded(
+                          child: Text(
+                            english ? 'Reset password' : 'بازیابی رمز عبور',
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _resetCodeSent
+                          ? (english
+                                ? 'Enter the 6-digit code and choose a new password.'
+                                : 'کد شش‌رقمی ارسال‌شده و رمز عبور جدیدت را وارد کن.')
+                          : (english
+                                ? 'Enter your account email to receive a password reset code.'
+                                : 'ایمیل حسابت را وارد کن تا کد بازیابی رمز عبور برایت ارسال شود.'),
+                      style: TextStyle(fontSize: 12, color: muted, height: 1.7),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      key: const Key('account-email'),
+                      controller: _email,
+                      enabled: !_busy,
+                      textDirection: TextDirection.ltr,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: InputDecoration(
+                        labelText: english ? 'Email address' : 'آدرس ایمیل',
+                        hintText: 'you@example.com',
+                        prefixIcon: const Icon(Icons.alternate_email_rounded),
+                      ),
+                    ),
+                    if (!_resetCodeSent) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        key: const Key('forgot-send-code'),
+                        onPressed: _busy || _remaining > 0
+                            ? null
+                            : _sendResetCode,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(50),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                        ),
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        label: Text(
+                          _remaining > 0
+                              ? (english
+                                    ? 'Resend in ${_remaining}s'
+                                    : 'ارسال دوباره پس از $_remaining ثانیه')
+                              : (english
+                                    ? 'Send reset code'
+                                    : 'ارسال کد بازیابی'),
+                        ),
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('forgot-reset-code'),
+                        controller: _code,
+                        enabled: !_busy,
+                        textAlign: TextAlign.center,
+                        textDirection: TextDirection.ltr,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: InputDecoration(
+                          labelText: english
+                              ? '6-digit reset code'
+                              : 'کد شش‌رقمی بازیابی',
+                          counterText: '',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('forgot-new-password'),
+                        controller: _newPassword,
+                        enabled: !_busy,
+                        obscureText: _obscureNewPassword,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                          labelText: english
+                              ? 'New password (min 8 chars)'
+                              : 'رمز عبور جدید (حداقل ۸ کاراکتر)',
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          suffixIcon: IconButton(
+                            onPressed: () => setState(
+                              () => _obscureNewPassword = !_obscureNewPassword,
+                            ),
+                            icon: Icon(
+                              _obscureNewPassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        key: const Key('forgot-submit'),
+                        onPressed: _busy ? null : _submitPasswordReset,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(50),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                        ),
+                        child: Text(
+                          english
+                              ? 'Update password & sign in'
+                              : 'تغییر رمز و ورود',
+                        ),
+                      ),
+                    ],
+                  ] else ...[
                   Row(
                     children: [
+                      if (backend is CloudflareBackend)
+                        IconButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _switchMode(_AuthMode.login),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                        ),
                       Container(
                         width: 28,
                         height: 4,
@@ -496,12 +1112,26 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         ),
                       ),
                   ],
+                  ],
                   _feedback(primary),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 20),
+          if (widget.onContinueOffline != null) ...[
+            const SizedBox(height: 12),
+            TextButton.icon(
+              key: const Key('auth-continue-offline'),
+              onPressed: _busy ? null : widget.onContinueOffline,
+              icon: const Icon(Icons.offline_bolt_outlined, size: 17),
+              label: Text(
+                english
+                    ? 'Continue with offline tools'
+                    : 'ادامه بدون حساب (ابزارهای آفلاین)',
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [

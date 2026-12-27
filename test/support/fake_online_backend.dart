@@ -2,6 +2,36 @@ import 'dart:async';
 import 'package:rahyar/data/online/online_backend.dart';
 
 class FakeOnlineBackend implements OnlineBackend {
+  @override
+  Future<CloudUser> registerWithPassword({
+    required String email,
+    required String password,
+    String name = '',
+  }) => Future.error(
+    UnsupportedError('Password registration is not mocked here.'),
+  );
+
+  @override
+  Future<CloudUser> loginWithPassword({
+    required String email,
+    required String password,
+  }) => Future.error(
+    UnsupportedError('Password sign-in is not mocked here.'),
+  );
+
+  @override
+  Future<EmailChallenge> requestPasswordReset(String email) => Future.error(
+    UnsupportedError('Password reset is not mocked here.'),
+  );
+
+  @override
+  Future<CloudUser> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => Future.error(
+    UnsupportedError('Password reset is not mocked here.'),
+  );
   CloudUser? user;
   String? sentEmail, verifiedCode;
   int sendCount = 0;

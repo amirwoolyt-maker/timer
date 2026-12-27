@@ -112,6 +112,29 @@ abstract class OnlineBackend {
   Future<CloudUser?> currentUser();
   Future<EmailChallenge> sendCode(String email);
   Future<CloudUser> verifyCode(String userId, String code);
+  Future<CloudUser> registerWithPassword({
+    required String email,
+    required String password,
+    String name = '',
+  }) => Future.error(
+    UnsupportedError('Password registration is not supported by this backend.'),
+  );
+  Future<CloudUser> loginWithPassword({
+    required String email,
+    required String password,
+  }) => Future.error(
+    UnsupportedError('Password sign-in is not supported by this backend.'),
+  );
+  Future<EmailChallenge> requestPasswordReset(String email) => Future.error(
+    UnsupportedError('Password reset is not supported by this backend.'),
+  );
+  Future<CloudUser> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => Future.error(
+    UnsupportedError('Password reset is not supported by this backend.'),
+  );
   Future<CloudUser> updateName(String name);
   Future<CloudUser> updateProfile(UserProfile profile);
   Future<void> signOut();
@@ -146,26 +169,29 @@ final cloudUserProvider = FutureProvider<CloudUser?>((ref) async {
   final db = ref.read(databaseProvider);
   CloudUser? user;
   try {
-    user = await backend.currentUser();
+    user = await backend.currentUser().timeout(const Duration(seconds: 6));
   } catch (_) {
-    final preferences = await db.select(db.appPreferences).get();
-    final values = {for (final p in preferences) p.key: p.value};
-    final id = values['account.active'];
-    if (id == null || id.isEmpty) rethrow;
-    final cached = values['account.cache:$id'];
-    if (cached == null) rethrow;
     try {
-      final data = jsonDecode(cached) as Map<String, dynamic>;
-      return CloudUser(
-        id: id,
-        email: '${data['email'] ?? ''}',
-        name: '${data['name'] ?? ''}',
-        isOffline: true,
-        profile: UserProfile.fromMap(data['profile'] as Map? ?? {}),
-      );
+      final preferences = await db.select(db.appPreferences).get();
+      final values = {for (final p in preferences) p.key: p.value};
+      final id = values['account.active'];
+      final cached = (id == null || id.isEmpty)
+          ? null
+          : values['account.cache:$id'];
+      if (id != null && id.isNotEmpty && cached != null) {
+        final data = jsonDecode(cached) as Map<String, dynamic>;
+        return CloudUser(
+          id: id,
+          email: '${data['email'] ?? ''}',
+          name: '${data['name'] ?? ''}',
+          isOffline: true,
+          profile: UserProfile.fromMap(data['profile'] as Map? ?? {}),
+        );
+      }
     } catch (_) {
-      rethrow;
+      /* Fall back cleanly to signed-out landing/login screen. */
     }
+    return null;
   }
   if (user == null) {
     try {
@@ -242,6 +268,12 @@ String onlineError(Object error, {bool english = false}) {
           : 'درخواست‌ها زیاد شده؛ کمی صبر کن و دوباره تلاش کن.';
     }
     if (error.statusCode == 401) {
+      final lower = error.message.toLowerCase();
+      if (lower.contains('password')) {
+        return english
+            ? 'Email or password is incorrect.'
+            : 'ایمیل یا رمز عبور اشتباه است.';
+      }
       return english
           ? 'Invalid or expired code, or you need to sign in again.'
           : 'کد نامعتبر یا منقضی است، یا باید دوباره وارد حساب شوی.';
@@ -257,6 +289,12 @@ String onlineError(Object error, {bool english = false}) {
           : 'سرویس آنلاین آماده نیست؛ تنظیمات سرویس را بررسی کن.';
     }
     if (error.statusCode == 409) {
+      final lower = error.message.toLowerCase();
+      if (lower.contains('email')) {
+        return english
+            ? 'This email is already registered. Please sign in.'
+            : 'این ایمیل قبلاً ثبت‌نام شده است؛ از بخش ورود وارد شو.';
+      }
       return english ? 'This item already exists.' : 'این مورد قبلاً ثبت شده است.';
     }
     if (error.statusCode == 400) {
@@ -314,6 +352,36 @@ String onlineError(Object error, {bool english = false}) {
 }
 
 class AppwriteBackend implements OnlineBackend {
+  @override
+  Future<CloudUser> registerWithPassword({
+    required String email,
+    required String password,
+    String name = '',
+  }) => Future.error(
+    UnsupportedError('Password registration is not supported by AppwriteBackend.'),
+  );
+
+  @override
+  Future<CloudUser> loginWithPassword({
+    required String email,
+    required String password,
+  }) => Future.error(
+    UnsupportedError('Password sign-in is not supported by AppwriteBackend.'),
+  );
+
+  @override
+  Future<EmailChallenge> requestPasswordReset(String email) => Future.error(
+    UnsupportedError('Password reset is not supported by AppwriteBackend.'),
+  );
+
+  @override
+  Future<CloudUser> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => Future.error(
+    UnsupportedError('Password reset is not supported by AppwriteBackend.'),
+  );
   AppwriteBackend(this.config, [this._db]) {
     final client = Client()
         .setEndpoint(config.endpoint)

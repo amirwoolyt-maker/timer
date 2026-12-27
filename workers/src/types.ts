@@ -29,6 +29,12 @@ export interface UserRow {
   profile_json: string;
   created_at: string;
   updated_at: string;
+  password_hash?: string | null;
+  password_salt?: string | null;
+  email_verified?: number;
+  reset_code_hash?: string | null;
+  reset_expires_at?: number | null;
+  reset_attempts?: number;
 }
 
 export interface PublicUser {

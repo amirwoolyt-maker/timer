@@ -802,4 +802,119 @@ describe('Worker HTTP integration tests', () => {
     });
     expect(badSync.status).toBe(400);
   });
+
+  it('supports email+password register, duplicate rejection, login, forgot-password, and reset-password', async () => {
+    const { env } = createEnv();
+
+    // Weak password rejected
+    const weakRes = await req(env, '/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: '123',
+        name: 'سارا',
+      }),
+    });
+    expect(weakRes.status).toBe(400);
+
+    // Valid register
+    const regRes = await req(env, '/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'StrongPassword123',
+        name: 'سارا',
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    expect(regRes.body.token).toBeTruthy();
+    expect(regRes.body.user.email).toBe('sara@example.com');
+    expect(regRes.body.user.name).toBe('سارا');
+
+    // Duplicate email rejected with 409
+    const dupRes = await req(env, '/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'AnotherPassword123',
+      }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    // Wrong password rejected with 401
+    const badLogin = await req(env, '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'WrongPassword',
+      }),
+    });
+    expect(badLogin.status).toBe(401);
+
+    // Correct login succeeds
+    const loginRes = await req(env, '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'StrongPassword123',
+      }),
+    });
+    expect(loginRes.status).toBe(200);
+    const oldToken = loginRes.body.token as string;
+
+    // Forgot password issues devCode
+    const forgotRes = await req(env, '/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'sara@example.com' }),
+    });
+    expect(forgotRes.status).toBe(200);
+    expect(forgotRes.body.devCode).toMatch(/^\d{6}$/);
+
+    // Reset password updates hash and invalidates old session
+    const resetRes = await req(env, '/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        code: forgotRes.body.devCode,
+        newPassword: 'BrandNewPassword456',
+      }),
+    });
+    expect(resetRes.status).toBe(200);
+    const newToken = resetRes.body.token as string;
+    expect(newToken).not.toBe(oldToken);
+
+    // Old token invalidated
+    const oldMe = await req(env, '/auth/me', {
+      headers: { Authorization: `Bearer ${oldToken}` },
+    });
+    expect(oldMe.status).toBe(401);
+
+    // Old password rejected, new password accepted
+    const oldPwLogin = await req(env, '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'StrongPassword123',
+      }),
+    });
+    expect(oldPwLogin.status).toBe(401);
+
+    const newPwLogin = await req(env, '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sara@example.com',
+        password: 'BrandNewPassword456',
+      }),
+    });
+    expect(newPwLogin.status).toBe(200);
+  });
 });

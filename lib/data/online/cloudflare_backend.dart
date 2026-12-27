@@ -226,7 +226,9 @@ class CloudflareBackend implements OnlineBackend {
     final token = await _getToken();
     if (token == null || token.isEmpty) return null;
     try {
-      final data = await requestJson('GET', '/auth/me');
+      final data = await requestJson('GET', '/auth/me').timeout(
+        const Duration(seconds: 5),
+      );
       final rawUser = data['user'];
       if (rawUser is Map<String, dynamic>) {
         return _parseUser(rawUser);
@@ -311,6 +313,102 @@ class CloudflareBackend implements OnlineBackend {
       return _parseUser(Map<String, dynamic>.from(rawUser));
     }
     throw const CloudflareApiException(502, 'Missing user payload');
+  }
+
+  Future<CloudUser> _parseAuthSessionResponse(Map<String, dynamic> data) async {
+    final token = '${data['token'] ?? ''}'.trim();
+    if (token.isEmpty) {
+      throw const CloudflareApiException(502, 'Missing session token');
+    }
+    await _saveToken(token);
+    final rawUser = data['user'];
+    if (rawUser is Map<String, dynamic>) {
+      return _parseUser(rawUser);
+    }
+    if (rawUser is Map) {
+      return _parseUser(Map<String, dynamic>.from(rawUser));
+    }
+    throw const CloudflareApiException(502, 'Missing user payload');
+  }
+
+  @override
+  Future<CloudUser> registerWithPassword({
+    required String email,
+    required String password,
+    String name = '',
+  }) async {
+    final normalized = normalizeEmail(email);
+    if (!validEmail(normalized)) throw ArgumentError('Invalid email');
+    if (password.length < 8) throw ArgumentError('Password too short');
+    final data = await requestJson(
+      'POST',
+      '/auth/register',
+      body: {
+        'email': normalized,
+        'password': password,
+        if (name.trim().isNotEmpty) 'name': name.trim(),
+      },
+      includeAuth: false,
+    );
+    return _parseAuthSessionResponse(data);
+  }
+
+  @override
+  Future<CloudUser> loginWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final normalized = normalizeEmail(email);
+    if (!validEmail(normalized) || password.isEmpty) {
+      throw ArgumentError('Invalid email or password');
+    }
+    final data = await requestJson(
+      'POST',
+      '/auth/login',
+      body: {'email': normalized, 'password': password},
+      includeAuth: false,
+    );
+    return _parseAuthSessionResponse(data);
+  }
+
+  @override
+  Future<EmailChallenge> requestPasswordReset(String email) async {
+    final normalized = normalizeEmail(email);
+    if (!validEmail(normalized)) throw ArgumentError('Invalid email');
+    final data = await requestJson(
+      'POST',
+      '/auth/forgot-password',
+      body: {'email': normalized},
+      includeAuth: false,
+    );
+    final phrase = '${data['devCode'] ?? ''}';
+    final delivery = '${data['delivery'] ?? ''}';
+    return EmailChallenge(normalized, phrase, delivery: delivery);
+  }
+
+  @override
+  Future<CloudUser> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    final normalized = normalizeEmail(email);
+    final normalizedCode = normalizeEmailCode(code);
+    if (!validEmail(normalized) || !RegExp(r'^\d{6}$').hasMatch(normalizedCode)) {
+      throw ArgumentError('Invalid email or code');
+    }
+    if (newPassword.length < 8) throw ArgumentError('Password too short');
+    final data = await requestJson(
+      'POST',
+      '/auth/reset-password',
+      body: {
+        'email': normalized,
+        'code': normalizedCode,
+        'newPassword': newPassword,
+      },
+      includeAuth: false,
+    );
+    return _parseAuthSessionResponse(data);
   }
 
   @override

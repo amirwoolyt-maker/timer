@@ -7,10 +7,14 @@ import {
 import {
   constantTimeEqual,
   generateOtpCode,
+  generateSaltHex,
   generateSessionToken,
+  hashPassword,
   sha256Hex,
+  verifyPassword,
 } from '../crypto';
 import { errorResponse, jsonResponse, logEvent, readJsonBody } from '../http';
+import { maskProfanity } from '../profanity';
 import { Env, OtpChallengeRow, UserRow } from '../types';
 import {
   normalizeEmail,
@@ -296,4 +300,285 @@ export async function handleSignOut(request: Request, env: Env): Promise<Respons
     .run();
 
   return jsonResponse({ ok: true }, 200, env);
+}
+
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 128;
+const RESET_TTL_SECONDS = 15 * 60;
+const RESET_MAX_ATTEMPTS = 5;
+
+async function issueSession(userId: string, env: Env): Promise<string> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const token = generateSessionToken();
+  const tokenHash = await sha256Hex(token);
+  await env.DB.prepare(
+    'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
+  )
+    .bind(tokenHash, userId, nowSec + SESSION_TTL_SECONDS, nowSec)
+    .run();
+  return token;
+}
+
+export async function handleRegister(request: Request, env: Env): Promise<Response> {
+  const bodyResult = await readJsonBody<{
+    email?: unknown;
+    password?: unknown;
+    name?: unknown;
+  }>(request);
+  if (!bodyResult.ok) {
+    return errorResponse(400, 'Invalid JSON body', env);
+  }
+
+  const email = normalizeEmail(String(bodyResult.data.email ?? ''));
+  const password =
+    typeof bodyResult.data.password === 'string' ? bodyResult.data.password : '';
+  const rawName =
+    typeof bodyResult.data.name === 'string' ? bodyResult.data.name.trim() : '';
+
+  if (!validEmail(email)) {
+    return errorResponse(400, 'Invalid email address', env);
+  }
+  if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
+    return errorResponse(400, 'Password must be at least 8 characters', env);
+  }
+
+  const existing = await env.DB.prepare(
+    'SELECT id FROM users WHERE email = ? LIMIT 1',
+  )
+    .bind(email)
+    .first<{ id: string }>();
+  if (existing) {
+    return errorResponse(409, 'Email is already registered', env);
+  }
+
+  const safeName = rawName
+    ? maskProfanity(rawName.slice(0, 60))
+    : 'همراه راهیار';
+  const salt = generateSaltHex(16);
+  const passwordHash = await hashPassword(password, salt);
+  const nowIso = new Date().toISOString();
+  const newId = crypto.randomUUID();
+  const initialProfile = rawName ? JSON.stringify({ name: safeName }) : '{}';
+
+  await env.DB.prepare(
+    'INSERT INTO users (id, email, name, role, profile_json, created_at, updated_at, password_hash, password_salt, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+  )
+    .bind(
+      newId,
+      email,
+      safeName,
+      'user',
+      initialProfile,
+      nowIso,
+      nowIso,
+      passwordHash,
+      salt,
+    )
+    .run();
+
+  const user: UserRow = {
+    id: newId,
+    email,
+    name: safeName,
+    role: 'user',
+    profile_json: initialProfile,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+  const token = await issueSession(newId, env);
+  logEvent('auth_register', { emailDomain: email.split('@')[1] ?? '' });
+
+  return jsonResponse({ ok: true, token, user: toPublicUser(user) }, 201, env);
+}
+
+export async function handleLogin(request: Request, env: Env): Promise<Response> {
+  const bodyResult = await readJsonBody<{
+    email?: unknown;
+    password?: unknown;
+  }>(request);
+  if (!bodyResult.ok) {
+    return errorResponse(400, 'Invalid JSON body', env);
+  }
+
+  const email = normalizeEmail(String(bodyResult.data.email ?? ''));
+  const password =
+    typeof bodyResult.data.password === 'string' ? bodyResult.data.password : '';
+
+  if (!validEmail(email) || !password) {
+    return errorResponse(400, 'Invalid email or password', env);
+  }
+
+  const user = await env.DB.prepare(
+    'SELECT id, email, name, role, profile_json, created_at, updated_at, password_hash, password_salt FROM users WHERE email = ? LIMIT 1',
+  )
+    .bind(email)
+    .first<UserRow>();
+
+  if (!user || !user.password_hash || !user.password_salt) {
+    return errorResponse(401, 'Invalid email or password', env);
+  }
+
+  const valid = await verifyPassword(password, user.password_salt, user.password_hash);
+  if (!valid) {
+    return errorResponse(401, 'Invalid email or password', env);
+  }
+
+  const token = await issueSession(user.id, env);
+  logEvent('auth_login', { emailDomain: email.split('@')[1] ?? '' });
+
+  return jsonResponse({ ok: true, token, user: toPublicUser(user) }, 200, env);
+}
+
+export async function handleForgotPassword(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const bodyResult = await readJsonBody<{ email?: unknown }>(request);
+  if (!bodyResult.ok) {
+    return errorResponse(400, 'Invalid JSON body', env);
+  }
+
+  const email = normalizeEmail(String(bodyResult.data.email ?? ''));
+  if (!validEmail(email)) {
+    return errorResponse(400, 'Invalid email address', env);
+  }
+
+  const user = await env.DB.prepare(
+    'SELECT id, email FROM users WHERE email = ? LIMIT 1',
+  )
+    .bind(email)
+    .first<{ id: string; email: string }>();
+
+  // Avoid leaking account existence when real email delivery is configured.
+  if (!user) {
+    if (env.RESEND_API_KEY) {
+      return jsonResponse({ ok: true, delivery: 'email' }, 200, env);
+    }
+    return jsonResponse(
+      { ok: true, delivery: 'pending_email_config' },
+      200,
+      env,
+    );
+  }
+
+  const code = generateOtpCode();
+  const codeHash = await hashOtpCode(email, code, env);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = nowSec + RESET_TTL_SECONDS;
+
+  await env.DB.prepare(
+    'UPDATE users SET reset_code_hash = ?, reset_expires_at = ?, reset_attempts = 0 WHERE id = ?',
+  )
+    .bind(codeHash, expiresAt, user.id)
+    .run();
+
+  if (env.RESEND_API_KEY) {
+    try {
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: env.RESEND_FROM_EMAIL || 'Rahyar <onboarding@resend.dev>',
+          to: [email],
+          subject: 'بازیابی رمز عبور راهیار (Rahyar Password Reset)',
+          text: `کد بازیابی رمز عبور شما: ${code}\nاین کد تا ۱۵ دقیقه معتبر است.\n\nYour Rahyar password reset code: ${code}\nValid for 15 minutes.`,
+        }),
+      });
+      if (!resendRes.ok) {
+        logEvent('reset_resend_failed', { status: resendRes.status });
+        return errorResponse(502, 'Failed to deliver reset email', env);
+      }
+      return jsonResponse({ ok: true, delivery: 'email' }, 200, env);
+    } catch (err) {
+      logEvent('reset_resend_error', { error: String(err) });
+      return errorResponse(502, 'Email delivery service unavailable', env);
+    }
+  }
+
+  if (env.DEV_OTP_ECHO === 'true') {
+    return jsonResponse({ ok: true, devCode: code }, 200, env);
+  }
+
+  return jsonResponse({ ok: true, delivery: 'pending_email_config' }, 200, env);
+}
+
+export async function handleResetPassword(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const bodyResult = await readJsonBody<{
+    email?: unknown;
+    code?: unknown;
+    newPassword?: unknown;
+  }>(request);
+  if (!bodyResult.ok) {
+    return errorResponse(400, 'Invalid JSON body', env);
+  }
+
+  const email = normalizeEmail(String(bodyResult.data.email ?? ''));
+  const code = normalizeEmailCode(String(bodyResult.data.code ?? ''));
+  const newPassword =
+    typeof bodyResult.data.newPassword === 'string'
+      ? bodyResult.data.newPassword
+      : '';
+
+  if (!validEmail(email) || !/^\d{6}$/.test(code)) {
+    return errorResponse(400, 'Invalid email or 6-digit code', env);
+  }
+  if (
+    newPassword.length < PASSWORD_MIN_LENGTH ||
+    newPassword.length > PASSWORD_MAX_LENGTH
+  ) {
+    return errorResponse(400, 'Password must be at least 8 characters', env);
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const user = await env.DB.prepare(
+    'SELECT id, email, name, role, profile_json, created_at, updated_at, reset_code_hash, reset_expires_at, reset_attempts FROM users WHERE email = ? LIMIT 1',
+  )
+    .bind(email)
+    .first<UserRow>();
+
+  if (
+    !user ||
+    !user.reset_code_hash ||
+    !user.reset_expires_at ||
+    user.reset_expires_at <= nowSec
+  ) {
+    return errorResponse(401, 'Invalid or expired reset code', env);
+  }
+  if ((user.reset_attempts ?? 0) >= RESET_MAX_ATTEMPTS) {
+    return errorResponse(429, 'Too many failed attempts; request a new code', env);
+  }
+
+  const expectedHash = await hashOtpCode(email, code, env);
+  if (!constantTimeEqual(user.reset_code_hash, expectedHash)) {
+    await env.DB.prepare(
+      'UPDATE users SET reset_attempts = reset_attempts + 1 WHERE id = ?',
+    )
+      .bind(user.id)
+      .run();
+    return errorResponse(401, 'Invalid or expired reset code', env);
+  }
+
+  const salt = generateSaltHex(16);
+  const passwordHash = await hashPassword(newPassword, salt);
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(
+    'UPDATE users SET password_hash = ?, password_salt = ?, reset_code_hash = NULL, reset_expires_at = NULL, reset_attempts = 0, updated_at = ? WHERE id = ?',
+  )
+    .bind(passwordHash, salt, nowIso, user.id)
+    .run();
+
+  // Invalidate previous sessions on password reset
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?')
+    .bind(user.id)
+    .run();
+
+  const token = await issueSession(user.id, env);
+  return jsonResponse({ ok: true, token, user: toPublicUser(user) }, 200, env);
 }

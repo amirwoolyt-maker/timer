@@ -195,20 +195,32 @@ class _SessionGateState extends ConsumerState<SessionGate>
     }
     return session.when(
       data: (user) {
-        if (user == null) return const AccountLanding();
+        if (user == null) {
+          return AccountLanding(
+            onContinueOffline: () => setState(() => _offlineTools = true),
+          );
+        }
         if (user.profile.complete) return const AppShell();
         if (user.isOffline) return _connectionNotice(profilePending: true);
         return ProfileSetupPage(key: ValueKey(user.id), user: user);
       },
-      loading: () => const AccountLanding(loading: true),
+      loading: () => AccountLanding(
+        loading: true,
+        onContinueOffline: () => setState(() => _offlineTools = true),
+      ),
       error: (_, _) => _connectionNotice(),
     );
   }
 }
 
 class AccountLanding extends ConsumerStatefulWidget {
-  const AccountLanding({this.loading = false, super.key});
+  const AccountLanding({
+    this.loading = false,
+    this.onContinueOffline,
+    super.key,
+  });
   final bool loading;
+  final VoidCallback? onContinueOffline;
   @override
   ConsumerState<AccountLanding> createState() => _AccountLandingState();
 }
@@ -257,23 +269,62 @@ class _AccountLandingState extends ConsumerState<AccountLanding>
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 500),
                     child: widget.loading
-                        ? Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const RahyarLogo(size: 56, showBadge: true),
-                              const SizedBox(height: 18),
-                              Text(
-                                english ? 'Rahyar' : 'راهیار',
-                                style: const TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w800,
+                        ? Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const RahyarLogo(size: 64, showBadge: true),
+                                const SizedBox(height: 18),
+                                Text(
+                                  english ? 'Rahyar' : 'راهیار',
+                                  style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 20),
-                              const CircularProgressIndicator(),
-                            ],
+                                const SizedBox(height: 8),
+                                Text(
+                                  english
+                                      ? 'Checking your account...'
+                                      : 'در حال بررسی حساب...',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                const SizedBox(
+                                  width: 28,
+                                  height: 28,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.6,
+                                  ),
+                                ),
+                                if (widget.onContinueOffline != null) ...[
+                                  const SizedBox(height: 22),
+                                  TextButton.icon(
+                                    key: const Key('landing-offline-btn'),
+                                    onPressed: widget.onContinueOffline,
+                                    icon: const Icon(
+                                      Icons.offline_bolt_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      english
+                                          ? 'Continue offline'
+                                          : 'ورود سریع به ابزارهای آفلاین',
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           )
-                        : const AccountPage(),
+                        : AccountPage(
+                            onContinueOffline: widget.onContinueOffline,
+                          ),
                   ),
                 ),
                 PositionedDirectional(

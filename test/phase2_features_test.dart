@@ -77,10 +77,11 @@ Future<List<Map<String, dynamic>>> _records(
 }
 
 void main() {
-  test('icon and color registry has 24+ icons and 10+ color presets', () {
-    expect(kAppIconRegistry.length, greaterThanOrEqualTo(24));
+  test('icon and color registry has 50+ icons and 10+ color presets', () {
+    expect(kAppIconRegistry.length, greaterThanOrEqualTo(50));
     expect(kAppColorPresets.length, greaterThanOrEqualTo(10));
     expect(resolveIconByKey('science'), Icons.science_rounded);
+    expect(resolveIconByKey('physics'), Icons.wb_sunny_rounded);
     expect(resolveColorByHex('#EC4899'), const Color(0xFFEC4899));
   });
 

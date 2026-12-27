@@ -326,6 +326,29 @@ int countCompletedHabits(List<AppPreference> prefs) {
   return 0;
 }
 
+/// Counts XP earned from completed project milestones (`project.meta:*`).
+/// Each completed milestone grants 50 XP to help level up both user and pet.
+int countCompletedProjectMilestonesXp(List<AppPreference> prefs) {
+  var completed = 0;
+  for (final pref in prefs) {
+    if (!pref.key.startsWith('project.meta:')) continue;
+    try {
+      final decoded = jsonDecode(pref.value);
+      if (decoded is! Map) continue;
+      final milestones = decoded['milestones'];
+      if (milestones is! List) continue;
+      for (final item in milestones) {
+        if (item is Map && item['done'] == true) {
+          completed += 1;
+        }
+      }
+    } catch (_) {
+      // Skip malformed project metadata.
+    }
+  }
+  return completed * 50;
+}
+
 /// Reads persisted [PetCompanion] state from `appPreferences` (`gamification.pet`).
 PetCompanion loadPetFromPreferences(List<AppPreference> prefs) {
   for (final pref in prefs) {

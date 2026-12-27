@@ -931,44 +931,212 @@ class _WeeklyDayRow extends StatelessWidget {
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Right-aligned day & Jalali date column (first child in RTL)
               Container(
+                width: 82,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                  horizontal: 6,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: isToday
-                      ? primary.withValues(alpha: .16)
-                      : Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(10),
+                  color: dayIndex == 6
+                      ? const Color(0xFF15803D).withValues(alpha: .88)
+                      : isToday
+                      ? primary.withValues(alpha: .18)
+                      : const Color(0xFF10B981).withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Text(
-                  english
-                      ? '${kWeeklyDayNamesEn[dayIndex]} · ${_shortJalaliDate(j, english: true)}'
-                      : '${kWeeklyDayNamesFa[dayIndex]} · ${_shortJalaliDate(j)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
-                    color: isToday ? primary : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      english
+                          ? kWeeklyDayNamesEn[dayIndex].substring(0, 3)
+                          : kWeeklyDayNamesFa[dayIndex],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        color: dayIndex == 6
+                            ? Colors.white
+                            : isToday
+                            ? primary
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _shortJalaliDate(j, english: english),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: dayIndex == 6
+                            ? Colors.white.withValues(alpha: .9)
+                            : muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Horizontally scrollable time-slot strip / Friday full-day banner
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (fullDaySlots.isNotEmpty)
+                        for (final s in fullDaySlots)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: _SlotCard(
+                              slot: s,
+                              isException:
+                                  dayException != null ||
+                                  exceptions.any(
+                                    (e) => e.date == iso && e.slotId == s.id,
+                                  ),
+                              english: english,
+                              fullDayBanner: true,
+                              onTap: () => onInspectSlot(s),
+                            ),
+                          ),
+                      if (timedSlots.isNotEmpty)
+                        for (final s in timedSlots)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: _SlotCard(
+                              slot: s,
+                              isException:
+                                  dayException != null ||
+                                  exceptions.any(
+                                    (e) => e.date == iso && e.slotId == s.id,
+                                  ),
+                              english: english,
+                              onTap: () => onInspectSlot(s),
+                            ),
+                          ),
+                      if (fullDaySlots.isEmpty && timedSlots.isEmpty)
+                        InkWell(
+                          onTap: onAddSlot,
+                          borderRadius: BorderRadius.circular(11),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: dayIndex == 6
+                                  ? const Color(0xFF10B981).withValues(alpha: .12)
+                                  : Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color: dayIndex == 6
+                                    ? const Color(0xFF10B981).withValues(alpha: .35)
+                                    : Theme.of(context).dividerColor,
+                              ),
+                            ),
+                            child: Text(
+                              dayIndex == 6
+                                  ? (english
+                                        ? 'Full day: Exam + Review'
+                                        : 'تمام روز: آزمون + تحلیل و رفع اشکال')
+                                  : (english
+                                        ? '+ Add time block'
+                                        : '+ افزودن بازه ساعتی'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: dayIndex == 6
+                                    ? const Color(0xFF047857)
+                                    : muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
+              // Left-aligned fixed side badges: مشق شب & روال روزانه + quick actions
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _SideBadge(
+                    label: english ? 'Homework' : 'مشق شب',
+                    color: const Color(0xFF3B82F6),
+                    active: routineSlots.isNotEmpty,
+                    onTap: routineSlots.isNotEmpty
+                        ? () => onInspectSlot(routineSlots.first)
+                        : onAddSlot,
+                  ),
+                  const SizedBox(height: 4),
+                  _SideBadge(
+                    label: english ? 'Routine' : 'روال روزانه',
+                    color: const Color(0xFF0EA5E9),
+                    active: routineSlots.length > 1,
+                    onTap: routineSlots.length > 1
+                        ? () => onInspectSlot(routineSlots[1])
+                        : onAddSlot,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (dayException != null)
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: red.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      dayException.reason.isEmpty
+                          ? (english ? 'Day exception' : 'استثنا برای این روز')
+                          : dayException.reason,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: red,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
               IconButton(
                 tooltip: dayException != null
                     ? (english ? 'Remove day exception' : 'حذف استثنای روز')
                     : (english ? 'Mark day exception' : 'ثبت استثنای روز'),
                 onPressed: onToggleDayException,
                 visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
                 icon: Icon(
                   dayException != null
                       ? Icons.event_busy_rounded
                       : Icons.event_available_outlined,
-                  size: 18,
+                  size: 17,
                   color: dayException != null ? red : muted,
                 ),
               ),
@@ -976,119 +1144,62 @@ class _WeeklyDayRow extends StatelessWidget {
                 tooltip: english ? 'Add block' : 'افزودن بازه',
                 onPressed: onAddSlot,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.add_circle_outline_rounded, size: 19, color: primary),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
+                icon: Icon(
+                  Icons.add_circle_outline_rounded,
+                  size: 18,
+                  color: primary,
+                ),
               ),
             ],
           ),
-          if (dayException != null) ...[
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: red.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: red.withValues(alpha: .3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 15, color: red),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      dayException.reason.isEmpty
-                          ? (english ? 'Day exception' : 'استثنا برای این روز')
-                          : dayException.reason,
-                      style: TextStyle(
-                        color: red,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (fullDaySlots.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            for (final s in fullDaySlots)
-              _SlotCard(
-                slot: s,
-                isException:
-                    dayException != null ||
-                    exceptions.any((e) => e.date == iso && e.slotId == s.id),
-                english: english,
-                fullWidth: true,
-                onTap: () => onInspectSlot(s),
-              ),
-          ],
-          if (timedSlots.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final twoCols = constraints.maxWidth >= 290;
-                final itemWidth = twoCols
-                    ? (constraints.maxWidth - 8) / 2
-                    : constraints.maxWidth;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final s in timedSlots)
-                      SizedBox(
-                        width: itemWidth,
-                        child: _SlotCard(
-                          slot: s,
-                          isException:
-                              dayException != null ||
-                              exceptions.any(
-                                (e) => e.date == iso && e.slotId == s.id,
-                              ),
-                          english: english,
-                          onTap: () => onInspectSlot(s),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ],
-          if (routineSlots.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final s in routineSlots)
-                  _SlotCard(
-                    slot: s,
-                    isException:
-                        dayException != null ||
-                        exceptions.any(
-                          (e) => e.date == iso && e.slotId == s.id,
-                        ),
-                    english: english,
-                    isRoutineBadge: true,
-                    onTap: () => onInspectSlot(s),
-                  ),
-              ],
-            ),
-          ],
-          if (slots.isEmpty && dayException == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                english
-                    ? 'No blocks scheduled for this day.'
-                    : 'برنامه‌ای برای این روز ثبت نشده.',
-                style: TextStyle(color: muted, fontSize: 11.5),
-              ),
-            ),
         ],
       ),
     );
   }
+}
+
+class _SideBadge extends StatelessWidget {
+  const _SideBadge({
+    required this.label,
+    required this.color,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(6),
+    child: Container(
+      width: 68,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: active ? .22 : .10),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: color.withValues(alpha: active ? .45 : .20),
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+          color: color,
+        ),
+      ),
+    ),
+  );
 }
 
 class _SlotCard extends StatelessWidget {
@@ -1097,16 +1208,14 @@ class _SlotCard extends StatelessWidget {
     required this.isException,
     required this.english,
     required this.onTap,
-    this.fullWidth = false,
-    this.isRoutineBadge = false,
+    this.fullDayBanner = false,
   });
 
   final WeeklySlot slot;
   final bool isException;
   final bool english;
   final VoidCallback onTap;
-  final bool fullWidth;
-  final bool isRoutineBadge;
+  final bool fullDayBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -1114,91 +1223,87 @@ class _SlotCard extends StatelessWidget {
     final icon = resolveIconByKey(slot.icon);
     final muted = AppColors.mutedOf(context);
     final red = AppColors.redOf(context);
+    final accent = isException ? red : color;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(13),
+      borderRadius: BorderRadius.circular(11),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        constraints: BoxConstraints(
+          minWidth: fullDayBanner ? 190 : 122,
+          maxWidth: fullDayBanner ? 260 : 164,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: isException
-              ? red.withValues(alpha: .06)
-              : color.withValues(alpha: .10),
-          borderRadius: BorderRadius.circular(13),
+          color: accent.withValues(alpha: fullDayBanner ? .16 : .10),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(
-            color: isException
-                ? red.withValues(alpha: .40)
-                : color.withValues(alpha: .35),
+            color: accent.withValues(alpha: .36),
           ),
         ),
-        child: Row(
-          mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: (isException ? red : color).withValues(alpha: .18),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 15, color: isException ? red : color),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          slot.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            decoration: isException
-                                ? TextDecoration.lineThrough
-                                : null,
-                            color: isException ? muted : null,
-                          ),
-                        ),
-                      ),
-                      if (slot.repeatWeekly)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 4),
-                          child: Icon(
-                            Icons.repeat_rounded,
-                            size: 12,
-                            color: muted,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
+            // Time range above subject name (matching konkur reference image)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
                     isException
-                        ? (english ? 'Exception' : 'استثنا / تعطیل')
-                        : isRoutineBadge
-                        ? (english ? 'Daily routine' : 'روتین روزانه')
-                        : slot.slotType == 'fullDay'
+                        ? (english ? 'Exception' : 'استثنا')
+                        : fullDayBanner
                         ? (english ? 'Full day' : 'تمام روز')
                         : (english
                               ? '${slot.startTime}–${slot.endTime}'
-                              : '${faDigits(slot.startTime)}–${faDigits(slot.endTime)}'),
+                              : '${faDigits(slot.startTime)} تا ${faDigits(slot.endTime)}'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 9.5,
                       color: isException ? red : muted,
-                      fontWeight: isException ? FontWeight.w700 : null,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
+                ),
+                if (slot.repeatWeekly && !isException) ...[
+                  const SizedBox(width: 3),
+                  Icon(Icons.repeat_rounded, size: 10, color: muted),
                 ],
-              ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: .20),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(icon, size: 13, color: accent),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    slot.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11.5,
+                      decoration: isException
+                          ? TextDecoration.lineThrough
+                          : null,
+                      color: isException ? muted : null,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

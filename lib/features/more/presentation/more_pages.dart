@@ -379,7 +379,9 @@ class DashboardPage extends ConsumerWidget {
               completedTasks: done,
               totalStudyMinutes: minutes,
               completedHabits: countCompletedHabits(prefs),
-              completedQuestsXp: _parseCustomQuestsXp(prefs),
+              completedQuestsXp:
+                  _parseCustomQuestsXp(prefs) +
+                  countCompletedProjectMilestonesXp(prefs),
               currentPet: loadPetFromPreferences(prefs),
             );
             final xp = snapshot.totalXp;
@@ -2993,6 +2995,45 @@ class _ProjectTile extends StatelessWidget {
             DateTime.now().day,
           ),
         );
+    final combinedTotal = totalTasks + totalMilestones;
+    final combinedDone = completedTasks + completedMilestones;
+    final combinedRatio = combinedTotal == 0
+        ? (status == 'completed' ? 1.0 : 0.0)
+        : combinedDone / combinedTotal;
+    final daysLeft = project.deadline == null
+        ? null
+        : DateTime.utc(
+            project.deadline!.year,
+            project.deadline!.month,
+            project.deadline!.day,
+          ).difference(
+            DateTime.utc(
+              DateTime.now().year,
+              DateTime.now().month,
+              DateTime.now().day,
+            ),
+          ).inDays;
+    final (String healthLabel, Color healthColor, IconData healthIcon) =
+        (overdue && status != 'completed')
+        ? (
+            english ? 'Overdue' : 'عقب‌افتاده',
+            AppColors.redOf(context),
+            Icons.warning_amber_rounded,
+          )
+        : (daysLeft != null &&
+              daysLeft <= 3 &&
+              combinedRatio < 0.7 &&
+              status != 'completed')
+        ? (
+            english ? 'Needs focus' : 'نیازمند توجه',
+            AppColors.amberOf(context),
+            Icons.bolt_rounded,
+          )
+        : (
+            english ? 'On track' : 'عالی',
+            const Color(0xFF10B981),
+            Icons.verified_rounded,
+          );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
@@ -3087,6 +3128,11 @@ class _ProjectTile extends StatelessWidget {
                               icon: Icons.flag_rounded,
                             ),
                             MiniCapsuleBadge(
+                              label: healthLabel,
+                              color: healthColor,
+                              icon: healthIcon,
+                            ),
+                            MiniCapsuleBadge(
                               label: english
                                   ? '$completedTasks/$totalTasks tasks'
                                   : '${faDigits(completedTasks)}/${faDigits(totalTasks)} کار',
@@ -3096,8 +3142,8 @@ class _ProjectTile extends StatelessWidget {
                             if (totalMilestones > 0)
                               MiniCapsuleBadge(
                                 label: english
-                                    ? '$completedMilestones/$totalMilestones steps'
-                                    : '${faDigits(completedMilestones)}/${faDigits(totalMilestones)} گام',
+                                    ? '$completedMilestones/$totalMilestones steps · +${completedMilestones * 50} XP'
+                                    : '${faDigits(completedMilestones)}/${faDigits(totalMilestones)} گام · +${faDigits(completedMilestones * 50)} XP',
                                 color: AppColors.purpleOf(context),
                                 icon: Icons.linear_scale_rounded,
                               ),

@@ -50,6 +50,7 @@ void main() {
     );
     expect(
       const OnlineConfig(
+        cloudflareApiUrl: '',
         endpoint: 'https://fra.cloud.appwrite.io/v1',
         projectId: '123',
       ).useCloudflare,
@@ -57,6 +58,7 @@ void main() {
     );
     expect(
       const OnlineConfig(
+        cloudflareApiUrl: '',
         endpoint: 'https://fra.cloud.appwrite.io/v1',
         projectId: '123',
       ).enabled,
@@ -64,6 +66,7 @@ void main() {
     );
     expect(
       const OnlineConfig(
+        cloudflareApiUrl: '',
         endpoint: 'http://insecure/v1',
         projectId: '123',
       ).enabled,

@@ -124,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if ! flutter build apk --release --dart-define-from-file=config/appwrite.json 2>&1 | tee build.log; then
+          if ! flutter build apk --release --dart-define=CLOUDFLARE_API_URL=https://rahyar-api.amirwoolyt.workers.dev 2>&1 | tee build.log; then
             echo "## Android build failure" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
             grep -E "ERROR:|Missing class|^e: " build.log | head -n 40 >> "$GITHUB_STEP_SUMMARY" || true

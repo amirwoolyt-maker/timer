@@ -54,13 +54,7 @@ class OnlineConfig {
         databaseId.isNotEmpty;
   }
 
-  bool get useCloudflare {
-    // Honor explicit Appwrite configuration when CLOUDFLARE_API_URL is not overridden.
-    if (endpoint.isNotEmpty && cloudflareApiUrl == kDefaultCloudflareApiUrl) {
-      return false;
-    }
-    return hasValidCloudflareUrl;
-  }
+  bool get useCloudflare => hasValidCloudflareUrl;
 
   bool get enabled =>
       useCloudflare || (endpoint.isNotEmpty && hasValidAppwriteConfig);

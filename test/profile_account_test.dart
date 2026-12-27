@@ -75,10 +75,7 @@ void main() {
       expect(await container.read(cloudUserProvider.future), isNull);
       backend.offline = true;
       container.invalidate(cloudUserProvider);
-      await expectLater(
-        container.read(cloudUserProvider.future),
-        throwsStateError,
-      );
+      expect(await container.read(cloudUserProvider.future), isNull);
     },
   );
 

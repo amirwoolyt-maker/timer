@@ -481,7 +481,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         24,
         24,
         24,
-        28 + MediaQuery.paddingOf(context).bottom,
+        112 + MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -688,6 +688,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                               : 'تکرار رمز عبور',
                           prefixIcon: const Icon(Icons.lock_reset_rounded),
                           suffixIcon: IconButton(
+                            tooltip: _obscureConfirm
+                                ? (english ? 'Show password' : 'نمایش رمز')
+                                : (english ? 'Hide password' : 'مخفی کردن رمز'),
                             onPressed: () => setState(
                               () => _obscureConfirm = !_obscureConfirm,
                             ),
@@ -882,6 +885,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                               : 'رمز عبور جدید (حداقل ۸ کاراکتر)',
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
                           suffixIcon: IconButton(
+                            tooltip: _obscureNewPassword
+                                ? (english ? 'Show password' : 'نمایش رمز')
+                                : (english ? 'Hide password' : 'مخفی کردن رمز'),
                             onPressed: () => setState(
                               () => _obscureNewPassword = !_obscureNewPassword,
                             ),
@@ -1139,9 +1145,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  english
-                      ? 'Passwordless • Email code sign-in'
-                      : 'بدون رمز عبور • ورود با تأیید ایمیل',
+                  mode == _AuthMode.otp
+                      ? (english
+                            ? 'Passwordless • Email code sign-in'
+                            : 'بدون رمز عبور • ورود با تأیید ایمیل')
+                      : (english
+                            ? 'Secure email & password • Cloud sync'
+                            : 'ورود امن با ایمیل و رمز عبور • همگام‌سازی ابری'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11),
                 ),

@@ -453,7 +453,11 @@ class DashboardPage extends ConsumerWidget {
                                         userSubject.isNotEmpty)
                                       MiniCapsuleBadge(
                                         label: [
-                                          if (userGrade.isNotEmpty) userGrade,
+                                          if (userGrade.isNotEmpty)
+                                            educationGradeLabel(
+                                              userGrade,
+                                              english: english,
+                                            ),
                                           if (userSubject.isNotEmpty)
                                             userSubject,
                                         ].join(' · '),

@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 import '../core/gamification/xp_pet_service.dart';
 import '../core/localization/app_strings.dart';
+import '../core/notifications/reminder_schedule_calculator.dart';
 import '../core/theme/app_scenes.dart';
 import '../core/theme/app_theme.dart';
 import '../core/state/app_state.dart';
@@ -28,6 +29,7 @@ import '../core/widgets/rahyar_logo.dart';
 import '../core/widgets/scene_scaffold.dart';
 import '../core/platform/platform_services.dart';
 import '../core/platform/task_reminders.dart';
+import '../data/online/cloud_sync_service.dart';
 import '../data/online/leaderboard_repository.dart';
 import '../data/online/online_backend.dart';
 import '../data/local/app_database.dart';
@@ -463,46 +465,74 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(
     child: Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Theme.of(context).dividerColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final numberWidget = countValue != null && countFormatter != null
+              ? AnimatedCountText(
+                  value: countValue!,
+                  formatter: countFormatter!,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                )
+              : Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                );
+          final labelWidget = Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          );
+          final iconBox = Container(
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: color.withValues(alpha: .14),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, color: color, size: 18),
-          ),
-          const SizedBox(height: 8),
-          if (countValue != null && countFormatter != null)
-            AnimatedCountText(
-              value: countValue!,
-              formatter: countFormatter!,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            )
-          else
-            Text(
-              value,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-          Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10.5,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+          );
+          if (constraints.maxWidth >= 156) {
+            return Row(
+              children: [
+                iconBox,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [numberWidget, labelWidget],
+                  ),
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              iconBox,
+              const SizedBox(height: 6),
+              numberWidget,
+              labelWidget,
+            ],
+          );
+        },
       ),
     ),
   );

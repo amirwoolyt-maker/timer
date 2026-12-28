@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +41,23 @@ abstract final class AppColors {
       Theme.of(context).brightness == Brightness.dark
       ? red
       : const Color(0xFFBE123C);
+
+  /// High-contrast foreground color (white or dark ink) chosen by exact WCAG contrast ratio.
+  static Color onColor(Color background) {
+    const ink = Color(0xFF121018);
+    final bgLum = background.computeLuminance();
+    final whiteRatio = (1.0 + 0.05) / (bgLum + 0.05);
+    final inkLum = ink.computeLuminance();
+    final inkRatio =
+        (math.max(bgLum, inkLum) + 0.05) / (math.min(bgLum, inkLum) + 0.05);
+    return inkRatio >= whiteRatio ? ink : Colors.white;
+  }
+
+  /// Subtle translucent scrim backing for uncarded text sitting directly over bright scene artwork.
+  static Color textScrimOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF090B14).withValues(alpha: .54)
+      : Colors.white.withValues(alpha: .72);
 }
 
 SystemUiOverlayStyle buildSystemOverlayStyle({
@@ -70,7 +89,7 @@ ThemeData buildAppTheme({
   final raised = Color.alphaBlend(
     (dark ? Colors.white : accent).withValues(alpha: dark ? .06 : .04),
     solidSurface,
-  ).withValues(alpha: dark ? .84 : .90);
+  ).withValues(alpha: dark ? .92 : .95);
   final onSurface = dark ? AppColors.text : const Color(0xFF151E1B);
   final onSurfaceVariant = dark
       ? const Color(0xFFC2C8D6)

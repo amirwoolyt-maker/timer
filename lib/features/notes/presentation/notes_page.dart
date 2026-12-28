@@ -70,9 +70,20 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            Text(
-                              '${english ? notes.length : faDigits(notes.length)} / ${_tr('۱۵ یادداشت آفلاین', '15 offline notes')}',
-                              style: TextStyle(color: muted, fontSize: 11.5),
+                            Container(
+                              margin: const EdgeInsets.only(top: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.textScrimOf(context),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${english ? notes.length : faDigits(notes.length)} / ${_tr('۱۵ یادداشت آفلاین', '15 offline notes')}',
+                                style: TextStyle(color: muted, fontSize: 11.5),
+                              ),
                             ),
                           ],
                         ),
@@ -127,7 +138,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                             color: Theme.of(
                               context,
                             ).colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -293,7 +304,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
             );
           }
 
-          if (size.maxWidth < 360) {
+          if (size.maxWidth < 420) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: notes.map(buildTile).toList(),
@@ -660,10 +671,14 @@ class _NoteEditorState extends State<_NoteEditor> {
                                     ),
                                   ),
                                   child: sel
-                                      ? const Icon(
+                                      ? Icon(
                                           Icons.check,
                                           size: 14,
-                                          color: Colors.white,
+                                          color: p.id == 'default'
+                                              ? Theme.of(
+                                                  context,
+                                                ).colorScheme.onSurface
+                                              : AppColors.onColor(p.accent),
                                         )
                                       : null,
                                 ),
@@ -905,13 +920,30 @@ class _NoteEditorState extends State<_NoteEditor> {
                                     ),
                                   ),
                                   PositionedDirectional(
-                                    top: -6,
-                                    end: -6,
-                                    child: IconButton(
-                                      icon: const Icon(Icons.cancel, size: 18),
-                                      color: Colors.redAccent,
-                                      onPressed: () => setState(
-                                        () => _imagePaths.remove(path),
+                                    top: 3,
+                                    end: 3,
+                                    child: Semantics(
+                                      button: true,
+                                      label: tr('حذف عکس', 'Remove photo'),
+                                      child: GestureDetector(
+                                        onTap: () => setState(
+                                          () => _imagePaths.remove(path),
+                                        ),
+                                        child: Container(
+                                          width: 22,
+                                          height: 22,
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: .68,
+                                            ),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close_rounded,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),

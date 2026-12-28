@@ -253,38 +253,33 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
       peerDailyMinutes: peerDailyMinutes,
     );
 
-    final totalMinutes = buckets.fold<int>(0, (s, b) => s + b.minutes);
-    final periodSessionsCount = switch (_period) {
-      AnalyticsPeriod.daily => filtered.where((s) {
-        final now = DateTime.now();
-        return s.startedAt.year == now.year &&
-            s.startedAt.month == now.month &&
-            s.startedAt.day == now.day;
-      }).length,
-      AnalyticsPeriod.weekly => filtered
-          .where(
-            (s) => s.startedAt.isAfter(
-              DateTime.now().subtract(const Duration(days: 7)),
-            ),
-          )
-          .length,
-      AnalyticsPeriod.monthly => filtered
-          .where(
-            (s) => s.startedAt.isAfter(
-              DateTime.now().subtract(const Duration(days: 28)),
-            ),
-          )
-          .length,
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final windowStart = switch (_period) {
+      AnalyticsPeriod.daily => todayStart,
+      AnalyticsPeriod.weekly => todayStart.subtract(const Duration(days: 6)),
+      AnalyticsPeriod.monthly => todayStart.subtract(const Duration(days: 27)),
     };
+    final totalMinutes = buckets.fold<int>(0, (s, b) => s + b.minutes);
+    final periodSessionsCount = filtered.where((s) {
+      final d = DateTime(s.startedAt.year, s.startedAt.month, s.startedAt.day);
+      return !d.isBefore(windowStart) && !d.isAfter(todayStart);
+    }).length;
 
     final activeIdx = (_selectedIndex != null && _selectedIndex! < buckets.length)
         ? _selectedIndex!
         : (buckets.isEmpty ? 0 : buckets.length - 1);
     final activeBucket = buckets.isNotEmpty ? buckets[activeIdx] : null;
 
-    // Goal adherence from completed vs total active tasks in selected window.
-    final dueTasks = widget.tasks.where((t) => t.completed).length;
-    final totalTasks = widget.tasks.length;
+    // Goal adherence aligned with selected period window.
+    final periodTasks = widget.tasks.where((t) {
+      final refDate = t.completed ? (t.completedAt ?? t.dueAt) : t.dueAt;
+      if (refDate == null) return false;
+      final d = DateTime(refDate.year, refDate.month, refDate.day);
+      return !d.isBefore(windowStart) && !d.isAfter(todayStart);
+    }).toList();
+    final dueTasks = periodTasks.where((t) => t.completed).length;
+    final totalTasks = periodTasks.length;
     final adherencePct = totalTasks == 0
         ? (totalMinutes > 0 ? 100 : 0)
         : ((dueTasks / totalTasks) * 100).round().clamp(0, 100);
@@ -386,17 +381,20 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
         ),
         const SizedBox(height: 12),
 
-        // Side-by-side KPI cards (matching reference screenshot!)
+        // Side-by-side KPI cards backed by high-opacity surface scrim
         Row(
           children: [
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: primary.withValues(alpha: dark ? .16 : .10),
+                  color: Color.alphaBlend(
+                    primary.withValues(alpha: dark ? .18 : .12),
+                    theme.bottomSheetTheme.backgroundColor ?? scheme.surface,
+                  ).withValues(alpha: dark ? .92 : .94),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: primary.withValues(alpha: dark ? .34 : .24),
+                    color: primary.withValues(alpha: dark ? .36 : .26),
                   ),
                 ),
                 child: Column(
@@ -438,14 +436,17 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.amberOf(
-                    context,
-                  ).withValues(alpha: dark ? .16 : .10),
+                  color: Color.alphaBlend(
+                    AppColors.amberOf(
+                      context,
+                    ).withValues(alpha: dark ? .18 : .12),
+                    theme.bottomSheetTheme.backgroundColor ?? scheme.surface,
+                  ).withValues(alpha: dark ? .92 : .94),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: AppColors.amberOf(
                       context,
-                    ).withValues(alpha: dark ? .34 : .24),
+                    ).withValues(alpha: dark ? .36 : .26),
                   ),
                 ),
                 child: Column(
@@ -845,38 +846,39 @@ class _CurvedStudyChart extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (context, animValue, _) => LayoutBuilder(
               builder: (context, constraints) {
-                return GestureDetector(
-                  onTapDown: (details) {
-                    if (buckets.isEmpty) return;
-                    final chartLeft = 36.0;
-                    final w = math.max(
-                      1.0,
-                      constraints.maxWidth - chartLeft - 12,
-                    );
-                    final localX = (details.localPosition.dx - chartLeft).clamp(
-                      0.0,
-                      w,
-                    );
-                    final step = buckets.length == 1
-                        ? w
-                        : w / (buckets.length - 1);
-                    final idx = (localX / step).round().clamp(
-                      0,
-                      buckets.length - 1,
-                    );
-                    onSelect(idx);
-                  },
-                  child: CustomPaint(
-                    size: Size(constraints.maxWidth, constraints.maxHeight),
-                    painter: _AreaLinePainter(
-                      buckets: buckets,
-                      selectedIndex: selectedIndex,
-                      lineColor: lineColor,
-                      peerColor: peerColor,
-                      showPeer: showPeer,
-                      dark: dark,
-                      english: english,
-                      animationProgress: animValue,
+                return Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: GestureDetector(
+                    onTapDown: (details) {
+                      if (buckets.isEmpty) return;
+                      const chartLeft = 36.0;
+                      const chartRight = 12.0;
+                      final w = math.max(
+                        1.0,
+                        constraints.maxWidth - chartLeft - chartRight,
+                      );
+                      final localX = (details.localPosition.dx - chartLeft)
+                          .clamp(0.0, w);
+                      final idx = buckets.length == 1
+                          ? 0
+                          : (localX / (w / (buckets.length - 1))).round().clamp(
+                              0,
+                              buckets.length - 1,
+                            );
+                      onSelect(idx);
+                    },
+                    child: CustomPaint(
+                      size: Size(constraints.maxWidth, constraints.maxHeight),
+                      painter: _AreaLinePainter(
+                        buckets: buckets,
+                        selectedIndex: selectedIndex,
+                        lineColor: lineColor,
+                        peerColor: peerColor,
+                        showPeer: showPeer,
+                        dark: dark,
+                        english: english,
+                        animationProgress: animValue,
+                      ),
                     ),
                   ),
                 );
@@ -885,37 +887,84 @@ class _CurvedStudyChart extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 36, end: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(buckets.length, (i) {
-              final selected = i == selectedIndex;
-              return InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => onSelect(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.redOf(context).withValues(alpha: .16)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    buckets[i].axisLabel,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                      color: selected
-                          ? AppColors.redOf(context)
-                          : AppColors.mutedOf(context),
-                    ),
-                  ),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const chartLeft = 36.0;
+              const chartRight = 12.0;
+              final chartW = math.max(
+                1.0,
+                constraints.maxWidth - chartLeft - chartRight,
+              );
+              final slotCount = buckets.length;
+              final slotW = slotCount <= 1
+                  ? math.min(120.0, chartW)
+                  : math.max(24.0, math.min(72.0, chartW / (slotCount - 1)));
+              final primary = Theme.of(context).colorScheme.primary;
+              return SizedBox(
+                height: 26,
+                width: constraints.maxWidth,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: List.generate(slotCount, (i) {
+                    final pointX = slotCount == 1
+                        ? chartLeft + chartW / 2
+                        : chartLeft + chartW * (i / (slotCount - 1));
+                    final left = (pointX - slotW / 2)
+                        .clamp(
+                          0.0,
+                          math.max(0.0, constraints.maxWidth - slotW),
+                        )
+                        .toDouble();
+                    final selected = i == selectedIndex;
+                    return Positioned(
+                      left: left,
+                      top: 0,
+                      bottom: 0,
+                      width: slotW,
+                      child: Center(
+                        child: InkWell(
+                          key: ValueKey('chart-axis-label-$i'),
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => onSelect(i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? primary.withValues(alpha: .16)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                buckets[i].axisLabel,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: selected
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? primary
+                                      : AppColors.mutedOf(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                 ),
               );
-            }),
+            },
           ),
         ),
       ],
@@ -1077,5 +1126,111 @@ class _AreaLinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _AreaLinePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _AreaLinePainter oldDelegate) {
+    if (oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.lineColor != lineColor ||
+        oldDelegate.peerColor != peerColor ||
+        oldDelegate.showPeer != showPeer ||
+        oldDelegate.dark != dark ||
+        oldDelegate.english != english ||
+        oldDelegate.animationProgress != animationProgress ||
+        oldDelegate.buckets.length != buckets.length) {
+      return true;
+    }
+    for (var i = 0; i < buckets.length; i++) {
+      final a = oldDelegate.buckets[i];
+      final b = buckets[i];
+      if (a.axisLabel != b.axisLabel ||
+          a.minutes != b.minutes ||
+          a.peerAvgMinutes != b.peerAvgMinutes) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+@visibleForTesting
+Widget buildStudyChartForTest({
+  required List<({String axisLabel, String captionLabel, int minutes, int peerAvgMinutes})>
+  buckets,
+  required int selectedIndex,
+  required Color lineColor,
+  required Color peerColor,
+  bool showPeer = false,
+  bool dark = true,
+  bool english = false,
+  ValueChanged<int>? onSelect,
+}) => _CurvedStudyChart(
+  buckets: buckets
+      .map(
+        (b) => _ChartBucket(
+          axisLabel: b.axisLabel,
+          captionLabel: b.captionLabel,
+          minutes: b.minutes,
+          peerAvgMinutes: b.peerAvgMinutes,
+        ),
+      )
+      .toList(),
+  selectedIndex: selectedIndex,
+  lineColor: lineColor,
+  peerColor: peerColor,
+  showPeer: showPeer,
+  dark: dark,
+  english: english,
+  onSelect: onSelect ?? (_) {},
+);
+
+@visibleForTesting
+bool studyChartShouldRepaintForTest({
+  required List<({String axisLabel, int minutes, int peerAvgMinutes})> oldBuckets,
+  required List<({String axisLabel, int minutes, int peerAvgMinutes})> newBuckets,
+  int oldSelectedIndex = 0,
+  int newSelectedIndex = 0,
+  Color oldLineColor = Colors.teal,
+  Color newLineColor = Colors.teal,
+  bool oldShowPeer = true,
+  bool newShowPeer = true,
+  double oldAnim = 1.0,
+  double newAnim = 1.0,
+}) {
+  final oldPainter = _AreaLinePainter(
+    buckets: oldBuckets
+        .map(
+          (b) => _ChartBucket(
+            axisLabel: b.axisLabel,
+            captionLabel: b.axisLabel,
+            minutes: b.minutes,
+            peerAvgMinutes: b.peerAvgMinutes,
+          ),
+        )
+        .toList(),
+    selectedIndex: oldSelectedIndex,
+    lineColor: oldLineColor,
+    peerColor: Colors.blue,
+    showPeer: oldShowPeer,
+    dark: true,
+    english: false,
+    animationProgress: oldAnim,
+  );
+  final newPainter = _AreaLinePainter(
+    buckets: newBuckets
+        .map(
+          (b) => _ChartBucket(
+            axisLabel: b.axisLabel,
+            captionLabel: b.axisLabel,
+            minutes: b.minutes,
+            peerAvgMinutes: b.peerAvgMinutes,
+          ),
+        )
+        .toList(),
+    selectedIndex: newSelectedIndex,
+    lineColor: newLineColor,
+    peerColor: Colors.blue,
+    showPeer: newShowPeer,
+    dark: true,
+    english: false,
+    animationProgress: newAnim,
+  );
+  return newPainter.shouldRepaint(oldPainter);
 }

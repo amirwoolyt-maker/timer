@@ -106,7 +106,7 @@ class _AnimatedCapsuleState extends State<AnimatedCapsule> {
                     : null,
                 color: widget.selected
                     ? null
-                    : scheme.surface.withValues(alpha: dark ? .78 : .86),
+                    : scheme.surface,
                 shadows: widget.selected
                     ? [
                         BoxShadow(

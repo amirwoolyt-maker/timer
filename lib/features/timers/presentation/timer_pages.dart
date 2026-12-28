@@ -91,6 +91,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
   StreamSubscription<NotificationSettings>? _settingsSub;
   KonkoorPlannerRepository? _settingsRepo;
   bool? _lastBreakRemindersEnabled;
+  int? _lastShortBreakMinutes;
 
   @override
   StudyTimerState build() {
@@ -121,7 +122,20 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     _settingsSub = repo.watchNotificationSettings().listen(
       (settings) {
         final previous = _lastBreakRemindersEnabled;
+        final prevShort = _lastShortBreakMinutes;
         _lastBreakRemindersEnabled = settings.breakRemindersEnabled;
+        _lastShortBreakMinutes = settings.shortBreakMinutes;
+        final nextBreak = settings.shortBreakMinutes.clamp(1, 120);
+        if (prevShort != settings.shortBreakMinutes &&
+            ref.mounted &&
+            state.ready &&
+            !state.running &&
+            state.clock.elapsedSeconds == 0 &&
+            !state.breakPhase &&
+            state.sessionId.isEmpty &&
+            state.breakMinutes != nextBreak) {
+          state = state.copyWith(breakMinutes: nextBreak);
+        }
         if (previous == settings.breakRemindersEnabled) return;
         if (ref.mounted && state.ready && state.running && state.breakPhase) {
           unawaited(_syncNativeAlert());
@@ -136,6 +150,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     _settingsSub = null;
     _settingsRepo = null;
     _lastBreakRemindersEnabled = null;
+    _lastShortBreakMinutes = null;
   }
 
   Future<void> _restore() async {
@@ -157,7 +172,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
             runningSince: DateTime.tryParse(saved['since'] as String? ?? ''),
           ),
           workMinutes: (saved['work'] as int? ?? 25).clamp(1, 180),
-          breakMinutes: (saved['break'] as int? ?? 5).clamp(1, 60),
+          breakMinutes: (saved['break'] as int? ?? 5).clamp(1, 240),
           breakPhase: saved['breakPhase'] == true,
           subject: saved['subject'] as String? ?? '',
           sessionId: saved['id'] as String? ?? '',
@@ -167,15 +182,25 @@ class StudyTimerController extends Notifier<StudyTimerState> {
           ready: true,
         );
       } else {
-        state = state.copyWith(ready: true);
+        final repo = ref.read(konkoorRepositoryProvider).asData?.value;
+        final hiveBreak = repo == null
+            ? null
+            : _readNotificationSettings().shortBreakMinutes.clamp(1, 120);
+        state = state.copyWith(
+          ready: true,
+          breakMinutes: hiveBreak ?? state.breakMinutes,
+        );
       }
       _ensureTicker();
       await refresh();
     } catch (_) {
       if (ref.mounted) {
+        final english = ref.read(languageProvider);
         state = state.copyWith(
           ready: true,
-          error: 'بازیابی زمان‌سنج ممکن نشد؛ می‌توانی جلسهٔ تازه‌ای شروع کنی.',
+          error: english
+              ? 'Could not restore timer; you can start a new session.'
+              : 'بازیابی زمان‌سنج ممکن نشد؛ می‌توانی جلسهٔ تازه‌ای شروع کنی.',
         );
       }
     }
@@ -231,12 +256,17 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       }
       return;
     }
+    final english = ref.read(languageProvider);
     final scheduled = await PlatformServices.scheduleStudyTimer(
       snapshot.sessionId,
       deadline,
       title: snapshot.breakPhase
-          ? 'استراحت تمام شد؛ آمادهٔ مطالعه‌ای؟'
-          : 'آفرین! زمان مطالعه تمام شد',
+          ? (english
+                ? 'Break is over — ready to study?'
+                : 'استراحت تمام شد؛ آمادهٔ مطالعه‌ای؟')
+          : (english
+                ? 'Great work! Study session complete'
+                : 'آفرین! زمان مطالعه تمام شد'),
     );
     if (!ref.mounted) return;
     if (state.sessionId != snapshot.sessionId ||
@@ -250,8 +280,9 @@ class StudyTimerController extends Notifier<StudyTimerState> {
         state.running &&
         state.sessionId == snapshot.sessionId) {
       state = state.copyWith(
-        error:
-            'زمان‌سنج ادامه دارد؛ برای زنگ پایان در پس‌زمینه، مجوز اعلان و آلارم دقیق را فعال کن.',
+        error: english
+            ? 'Timer is running; enable notification and exact alarm permissions for background alerts.'
+            : 'زمان‌سنج ادامه دارد؛ برای زنگ پایان در پس‌زمینه، مجوز اعلان و آلارم دقیق را فعال کن.',
       );
     } else if (scheduled &&
         ref.mounted &&
@@ -400,7 +431,12 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       await _persist();
     } catch (_) {
       if (ref.mounted) {
-        state = state.copyWith(error: 'ذخیرهٔ جلسه انجام نشد؛ دوباره تلاش کن.');
+        final english = ref.read(languageProvider);
+        state = state.copyWith(
+          error: english
+              ? 'Could not save session; please try again.'
+              : 'ذخیرهٔ جلسه انجام نشد؛ دوباره تلاش کن.',
+        );
       }
     } finally {
       _finishing = false;
@@ -456,13 +492,27 @@ class StudyTimerController extends Notifier<StudyTimerState> {
         );
       }
       if (!ref.mounted) return;
+      final repo = ref.read(konkoorRepositoryProvider).asData?.value;
+      final nextCycles = snapshot.cycles + (snapshot.breakPhase ? 0 : 1);
+      var nextBreakMinutes = snapshot.breakMinutes;
+      if (!snapshot.breakPhase && repo != null) {
+        final isLongBreak =
+            settings.sessionsBeforeLongBreak > 0 &&
+            nextCycles % settings.sessionsBeforeLongBreak == 0;
+        nextBreakMinutes =
+            (isLongBreak
+                    ? settings.longBreakMinutes
+                    : settings.shortBreakMinutes)
+                .clamp(1, 240);
+      }
       state = state.copyWith(
         clock: const StudyClock(),
         sessionId: '',
         alertSessionId: nativeRinging ? snapshot.sessionId : '',
         breakPhase: !snapshot.breakPhase,
+        breakMinutes: nextBreakMinutes,
         focusMode: false,
-        cycles: snapshot.cycles + (snapshot.breakPhase ? 0 : 1),
+        cycles: nextCycles,
         clearError: true,
       );
       await _persist();
@@ -472,8 +522,11 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       }
     } catch (_) {
       if (ref.mounted) {
+        final english = ref.read(languageProvider);
         state = state.copyWith(
-          error: 'ذخیرهٔ جلسه انجام نشد؛ دکمهٔ پایان را بزن.',
+          error: english
+              ? 'Could not save session; tap Finish to retry.'
+              : 'ذخیرهٔ جلسه انجام نشد؛ دکمهٔ پایان را بزن.',
         );
       }
     } finally {
@@ -525,14 +578,24 @@ class StudyTimerPage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            tr(
-              'هر دقیقه، یک قدم به هدفت نزدیک‌تر.',
-              'One focused minute at a time.',
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.textScrimOf(context),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                tr(
+                  'هر دقیقه، یک قدم به هدفت نزدیک‌تر.',
+                  'One focused minute at a time.',
+                ),
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
             ),
-            style: TextStyle(color: muted, fontSize: 12),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           if (!focusOnly)
             AnimatedCapsuleSegmented<String>(
               selected: state.mode,
@@ -556,12 +619,12 @@ class StudyTimerPage extends ConsumerWidget {
                 ),
               ],
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           AnimatedContainer(
             duration: reduceMotion
                 ? Duration.zero
                 : const Duration(milliseconds: 300),
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: BoxDecoration(
               color: scheme.surface,
               borderRadius: BorderRadius.circular(24),
@@ -594,10 +657,10 @@ class StudyTimerPage extends ConsumerWidget {
                       : Icons.spa_outlined,
                   color: primary,
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 10),
                 SizedBox(
-                  width: 214,
-                  height: 214,
+                  width: 176,
+                  height: 176,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -632,7 +695,7 @@ class StudyTimerPage extends ConsumerWidget {
                                 timeText,
                                 key: const Key('timer-display'),
                                 style: const TextStyle(
-                                  fontSize: 48,
+                                  fontSize: 44,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 2,
                                 ),
@@ -644,7 +707,7 @@ class StudyTimerPage extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -661,7 +724,7 @@ class StudyTimerPage extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final narrow =
@@ -1195,8 +1258,8 @@ class _FocusPulseAuraState extends State<_FocusPulseAura>
   Widget build(BuildContext context) {
     if (widget.reduceMotion) {
       return Container(
-        width: 196,
-        height: 196,
+        width: 160,
+        height: 160,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: widget.color.withValues(alpha: .08),
@@ -1210,8 +1273,8 @@ class _FocusPulseAuraState extends State<_FocusPulseAura>
         return Transform.scale(
           scale: 0.94 + t * 0.08,
           child: Container(
-            width: 204,
-            height: 204,
+            width: 166,
+            height: 166,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: widget.color.withValues(alpha: .05 + t * .07),

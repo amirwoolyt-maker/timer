@@ -36,7 +36,7 @@ extension AppSceneDetails on AppScene {
     AppScene.nowruz => 'باغ بهاری، شکوفه‌ها و سفرهٔ نوروزی',
     AppScene.anime => 'اتاق مطالعه انیمه‌ای، پشت‌بام مدرسه و گلبرگ ساکورا',
     AppScene.kawaii => 'پاستلی و فانتزی؛ ابرهای صورتی، قلب و ستاره',
-    AppScene.ocean => 'اعماق فیروزه‌ای، حباب‌های درخشان و نور خورشید',
+    AppScene.ocean => 'اعماق فیروزه‌ای، حباب‌های درخشان و نور\u00A0خورشید',
   };
   String get descriptionEn => switch (this) {
     AppScene.cosmic => 'Glowing nebula, shooting stars and cosmic skies',
@@ -91,7 +91,7 @@ extension AppSceneDetails on AppScene {
         }
       : switch (this) {
           AppScene.cosmic => const Color(0xFF4F46E5),
-          AppScene.lantern => const Color(0xFFD97706),
+          AppScene.lantern => const Color(0xFFB45309),
           AppScene.halloween => const Color(0xFF7C3AED),
           AppScene.nowruz => const Color(0xFF0D9488),
           AppScene.anime => const Color(0xFF2563EB),
@@ -137,17 +137,17 @@ extension AppSceneDetails on AppScene {
 
   /// Opaque surface for dialogs, menus and bottom sheets where readability must be absolute.
   Color solidSurface(bool dark) => Color.alphaBlend(
-    (dark ? Colors.white : Colors.white).withValues(alpha: dark ? .085 : .92),
+    Colors.white.withValues(alpha: dark ? .085 : .94),
     background(dark),
   );
 
-  /// Semi-translucent glassmorphic surface so illustrated themes remain vivid behind cards.
+  /// High-readability frosted surface that keeps bright cosmic artwork from slicing through text.
   Color surface(bool dark) => solidSurface(dark).withValues(
-    alpha: dark ? .78 : .83,
+    alpha: dark ? .89 : .91,
   );
 
   Color borderColor(bool dark) =>
-      (dark ? accent : lightAccent).withValues(alpha: dark ? .24 : .18);
+      (dark ? accent : lightAccent).withValues(alpha: dark ? .28 : .20);
 
   /// Scene-aware hero gradient for greeting cards and headers in both Dark & Light modes.
   List<Color> heroGradient(bool dark) {
@@ -155,15 +155,15 @@ extension AppSceneDetails on AppScene {
     final secondary = secondaryAccent(dark);
     if (dark) {
       return [
-        Color.alphaBlend(primary.withValues(alpha: .30), background(true))
-            .withValues(alpha: .88),
-        Color.alphaBlend(secondary.withValues(alpha: .24), background(true))
-            .withValues(alpha: .84),
+        Color.alphaBlend(primary.withValues(alpha: .26), background(true))
+            .withValues(alpha: .94),
+        Color.alphaBlend(secondary.withValues(alpha: .22), background(true))
+            .withValues(alpha: .92),
       ];
     }
     return [
-      primary.withValues(alpha: .90),
-      Color.lerp(primary, secondary, .55)!.withValues(alpha: .88),
+      primary.withValues(alpha: .94),
+      Color.lerp(primary, secondary, .55)!.withValues(alpha: .92),
     ];
   }
 }

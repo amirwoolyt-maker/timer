@@ -37,6 +37,7 @@ class ProfilePage extends ConsumerWidget {
     final gender = profilePreference(ref, 'profile.gender');
     final age = profilePreference(ref, 'profile.age');
     final avatar = profilePreference(ref, 'profile.avatar');
+    final photoPath = profilePreference(ref, 'profile.photoPath');
     final user = ref.watch(cloudUserProvider).asData?.value;
     return PageFrame(
       child: Column(
@@ -56,9 +57,7 @@ class ProfilePage extends ConsumerWidget {
                     ? 'Email code • shared community'
                     : 'کد یک‌بارمصرف ایمیلی • فضای مشترک همراهان',
               ),
-              trailing: Icon(
-                english ? Icons.chevron_right : Icons.chevron_left,
-              ),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => SceneScaffold(
@@ -85,7 +84,7 @@ class ProfilePage extends ConsumerWidget {
               padding: const EdgeInsets.all(22),
               child: Column(
                 children: [
-                  ProfileAvatar(avatar: avatar),
+                  ProfileAvatar(avatar: avatar, photoPath: photoPath),
                   const SizedBox(height: 12),
                   Text(
                     name,
@@ -100,7 +99,8 @@ class ProfilePage extends ConsumerWidget {
                       if (grade.isNotEmpty)
                         educationGradeLabel(grade, english: english),
                       if (subject.isNotEmpty) subject,
-                      if (age.isNotEmpty) english ? '$age years' : '$age سال',
+                      if (age.isNotEmpty)
+                        english ? '$age years' : '${faDigits(age)} سال',
                       if (gender.isNotEmpty)
                         english
                             ? {
@@ -224,10 +224,17 @@ class ProfilePage extends ConsumerWidget {
                                       );
                                       if (remove == true) {
                                         final db = ref.read(databaseProvider);
-                                        await (db.delete(db.books)..where(
-                                              (row) => row.id.equals(book.id),
-                                            ))
-                                            .go();
+                                        await db.transaction(() async {
+                                          await (db.delete(db.books)..where(
+                                                (row) => row.id.equals(book.id),
+                                              ))
+                                              .go();
+                                          await CloudSyncService.recordTombstone(
+                                            db,
+                                            'books',
+                                            book.id,
+                                          );
+                                        });
                                       }
                                     },
                                   ),

@@ -163,7 +163,7 @@ class _PlannerNotificationSettingsCardState
     bool english,
   ) {
     final amber = AppColors.amberOf(context);
-    final danger = Theme.of(context).colorScheme.error;
+    final danger = AppColors.redOf(context);
     final muted = AppColors.mutedOf(context);
     return switch (state.status) {
       PlannerNotificationStatus.synced => (
@@ -227,26 +227,41 @@ class _PlannerNotificationSettingsCardState
       key: const Key('planner-notifications-card'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Icon(Icons.notifications_active_rounded, color: accent, size: 19),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                english
-                    ? 'Smart reminders & rest alerts'
-                    : 'یادآورهای هوشمند و استراحت',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.textScrimOf(context),
+              borderRadius: BorderRadius.circular(999),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.notifications_active_rounded,
+                  color: accent,
+                  size: 18,
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    english
+                        ? 'Smart reminders & rest alerts'
+                        : 'یادآورهای هوشمند و استراحت',
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 8),
         Material(
-          color: Theme.of(context).colorScheme.surface,
+          color: scene.solidSurface(dark).withValues(alpha: dark ? .91 : .94),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
             side: BorderSide(
@@ -463,8 +478,8 @@ class _PlannerNotificationSettingsCardState
           ),
           subtitle: Text(
             english
-                ? 'Includes rest blocks, post-study breaks, and timer break alerts'
-                : 'شامل بازه‌های استراحت جدول، پایان مطالعه و فاز استراحت تایمر',
+                ? 'Schedule rest blocks, post-study breaks, and Pomodoro break alerts'
+                : 'بازه‌های استراحت جدول، استراحت بعد از مطالعه و فاز استراحت تایمر',
             style: TextStyle(fontSize: 11.5, color: muted),
           ),
         ),
@@ -498,93 +513,112 @@ class _PlannerNotificationSettingsCardState
           ],
         ),
         const Divider(height: 22),
-        _DurationStepperRow(
-          label: english ? 'Short break' : 'استراحت کوتاه',
-          valueLabel: english
-              ? '${settings.shortBreakMinutes} min'
-              : '${faDigits(settings.shortBreakMinutes)} دقیقه',
-          decKey: const Key('notif-short-break-dec'),
-          incKey: const Key('notif-short-break-inc'),
-          onDecrement: settings.shortBreakMinutes > 1
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    shortBreakMinutes: (settings.shortBreakMinutes - 1).clamp(
-                      1,
-                      120,
-                    ),
-                  ),
-                )
-              : null,
-          onIncrement: settings.shortBreakMinutes < 120
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    shortBreakMinutes: (settings.shortBreakMinutes + 1).clamp(
-                      1,
-                      120,
-                    ),
-                  ),
-                )
-              : null,
-        ),
-        const SizedBox(height: 6),
-        _DurationStepperRow(
-          label: english ? 'Long break' : 'استراحت طولانی',
-          valueLabel: english
-              ? '${settings.longBreakMinutes} min'
-              : '${faDigits(settings.longBreakMinutes)} دقیقه',
-          decKey: const Key('notif-long-break-dec'),
-          incKey: const Key('notif-long-break-inc'),
-          onDecrement: settings.longBreakMinutes > 5
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    longBreakMinutes: (settings.longBreakMinutes - 5).clamp(
-                      1,
-                      240,
-                    ),
-                  ),
-                )
-              : null,
-          onIncrement: settings.longBreakMinutes < 240
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    longBreakMinutes: (settings.longBreakMinutes + 5).clamp(
-                      1,
-                      240,
-                    ),
-                  ),
-                )
-              : null,
-        ),
-        const SizedBox(height: 6),
-        _DurationStepperRow(
-          label: english ? 'Blocks before long break' : 'فاصله تا استراحت طولانی',
-          valueLabel: english
-              ? '${settings.sessionsBeforeLongBreak} blocks'
-              : '${_num(settings.sessionsBeforeLongBreak, english: english)} بازه',
-          decKey: const Key('notif-sessions-long-dec'),
-          incKey: const Key('notif-sessions-long-inc'),
-          onDecrement: settings.sessionsBeforeLongBreak > 1
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    sessionsBeforeLongBreak:
-                        (settings.sessionsBeforeLongBreak - 1).clamp(1, 20),
-                  ),
-                )
-              : null,
-          onIncrement: settings.sessionsBeforeLongBreak < 20
-              ? () => _saveSettings(
-                  repo,
-                  settings.copyWith(
-                    sessionsBeforeLongBreak:
-                        (settings.sessionsBeforeLongBreak + 1).clamp(1, 20),
-                  ),
-                )
-              : null,
+        if (!settings.breakRemindersEnabled)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              english
+                  ? 'Break reminders are off; these durations apply when turned back on.'
+                  : 'یادآور استراحت خاموش است؛ این زمان‌ها پس از روشن‌کردن کلید اعمال می‌شوند.',
+              style: TextStyle(fontSize: 11, color: muted),
+            ),
+          ),
+        AnimatedOpacity(
+          opacity: settings.breakRemindersEnabled ? 1.0 : 0.52,
+          duration: const Duration(milliseconds: 180),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DurationStepperRow(
+                label: english ? 'Short break' : 'استراحت کوتاه',
+                valueLabel: english
+                    ? '${settings.shortBreakMinutes} min'
+                    : '${faDigits(settings.shortBreakMinutes)} دقیقه',
+                decKey: const Key('notif-short-break-dec'),
+                incKey: const Key('notif-short-break-inc'),
+                onDecrement: settings.shortBreakMinutes > 1
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          shortBreakMinutes: (settings.shortBreakMinutes - 1)
+                              .clamp(1, 120),
+                        ),
+                      )
+                    : null,
+                onIncrement: settings.shortBreakMinutes < 120
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          shortBreakMinutes: (settings.shortBreakMinutes + 1)
+                              .clamp(1, 120),
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 6),
+              _DurationStepperRow(
+                label: english ? 'Long break' : 'استراحت طولانی',
+                valueLabel: english
+                    ? '${settings.longBreakMinutes} min'
+                    : '${faDigits(settings.longBreakMinutes)} دقیقه',
+                decKey: const Key('notif-long-break-dec'),
+                incKey: const Key('notif-long-break-inc'),
+                onDecrement: settings.longBreakMinutes > 5
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          longBreakMinutes: (settings.longBreakMinutes - 5)
+                              .clamp(1, 240),
+                        ),
+                      )
+                    : null,
+                onIncrement: settings.longBreakMinutes < 240
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          longBreakMinutes: (settings.longBreakMinutes + 5)
+                              .clamp(1, 240),
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 6),
+              _DurationStepperRow(
+                label: english
+                    ? 'Blocks before long break'
+                    : 'فاصله تا استراحت طولانی',
+                valueLabel: english
+                    ? '${settings.sessionsBeforeLongBreak} blocks'
+                    : '${_num(settings.sessionsBeforeLongBreak, english: english)} بازه',
+                decKey: const Key('notif-sessions-long-dec'),
+                incKey: const Key('notif-sessions-long-inc'),
+                onDecrement: settings.sessionsBeforeLongBreak > 1
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          sessionsBeforeLongBreak:
+                              (settings.sessionsBeforeLongBreak - 1).clamp(
+                                1,
+                                20,
+                              ),
+                        ),
+                      )
+                    : null,
+                onIncrement: settings.sessionsBeforeLongBreak < 20
+                    ? () => _saveSettings(
+                        repo,
+                        settings.copyWith(
+                          sessionsBeforeLongBreak:
+                              (settings.sessionsBeforeLongBreak + 1).clamp(
+                                1,
+                                20,
+                              ),
+                        ),
+                      )
+                    : null,
+              ),
+            ],
+          ),
         ),
         const Divider(height: 22),
         SwitchListTile(

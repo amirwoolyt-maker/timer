@@ -207,17 +207,48 @@ final cloudUserProvider = FutureProvider<CloudUser?>((ref) async {
           'profile': current.profile.toMap(),
         }),
       );
-      for (final entry in current.profile.toMap().entries) {
-        if (entry.value != null && '${entry.value}'.isNotEmpty) {
-          await db.savePreference(
-            'profile.${entry.key}:${current.id}',
-            '${entry.value}',
-          );
+      final profileMap = current.profile.toMap();
+      const syncedProfileKeys = [
+        'name',
+        'age',
+        'grade',
+        'gender',
+        'avatar',
+        'subject',
+        'lockedFieldsUpdatedAt',
+      ];
+      for (final key in syncedProfileKeys) {
+        final raw = profileMap[key];
+        final value = raw == null ? '' : '$raw'.trim();
+        final scopedKey = 'profile.$key:${current.id}';
+        if (value.isNotEmpty) {
+          await db.savePreference(scopedKey, value);
+        } else {
+          await (db.delete(
+            db.appPreferences,
+          )..where((p) => p.key.equals(scopedKey))).go();
         }
       }
-      // These two compatibility keys feed existing local study tools only.
+      // Preserve local device photoPath when server omits/strips it.
+      if (current.profile.photoPath.trim().isNotEmpty) {
+        await db.savePreference(
+          'profile.photoPath:${current.id}',
+          current.profile.photoPath.trim(),
+        );
+      }
+      // These compatibility keys feed existing local study tools only.
       if (current.profile.grade.isNotEmpty) {
         await db.savePreference('profile.grade', current.profile.grade);
+      } else {
+        await (db.delete(
+          db.appPreferences,
+        )..where((p) => p.key.equals('profile.grade'))).go();
+      }
+      if (gradeHasNoTrack(current.profile.grade) ||
+          current.profile.subject.trim().isEmpty) {
+        await (db.delete(
+          db.appPreferences,
+        )..where((p) => p.key.equals('profile.subject'))).go();
       }
       await db.savePreference('profile.name', current.displayName);
     });
@@ -236,6 +267,19 @@ final cloudFeedProvider = StreamProvider.autoDispose
       }
       return backend.watch(feed.collection, parentId: feed.parentId);
     });
+
+const List<String> kUnscopedProfileCacheKeys = [
+  'profile.grade',
+  'profile.name',
+  'profile.subject',
+  'profile.photoPath',
+];
+
+Future<void> clearUnscopedProfileCache(AppDatabase db) async {
+  await (db.delete(
+    db.appPreferences,
+  )..where((p) => p.key.isIn(kUnscopedProfileCacheKeys))).go();
+}
 
 String normalizeEmail(String value) => value.trim().toLowerCase();
 bool validEmail(String value) =>
@@ -509,6 +553,7 @@ class AppwriteBackend implements OnlineBackend {
       if (_db != null) {
         try {
           await _db.savePreference('account.active', '');
+          await clearUnscopedProfileCache(_db);
         } catch (_) {
           /* Best-effort cache cleanup. */
         }

@@ -704,6 +704,9 @@ class _AppShellState extends ConsumerState<AppShell>
               onSelect: (value) => _navigate(destination: value),
             ),
           };
+    final viewportW = MediaQuery.sizeOf(context).width;
+    final shellMaxWidth = viewportW >= 960 ? 1120.0 : 720.0;
+    final navMaxWidth = viewportW >= 960 ? 880.0 : 720.0;
     return PopScope(
       canPop: feature == null && selected == AppTab.tasks,
       onPopInvokedWithResult: (didPop, _) {
@@ -726,11 +729,11 @@ class _AppShellState extends ConsumerState<AppShell>
               bottom: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: BoxConstraints(maxWidth: shellMaxWidth),
                   child: Column(
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                         child: Row(
                           children: [
                             if (feature == null)
@@ -741,7 +744,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                 tooltip: ref.watch(languageProvider)
                                     ? 'Back'
                                     : 'بازگشت',
-                                icon: const Icon(Icons.arrow_back_rounded),
+                                icon: const BackButtonIcon(),
                               ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -854,7 +857,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 child: Center(
                   heightFactor: 1,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
+                    constraints: BoxConstraints(maxWidth: navMaxWidth),
                     child: AppNavigation(
                       selected: selected,
                       onSelect: (value) => _navigate(tab: value),

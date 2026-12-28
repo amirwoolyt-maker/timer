@@ -35,15 +35,23 @@ object StudyTimerScheduler {
                 android.Manifest.permission.POST_NOTIFICATIONS,
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) return false
         val record = JSONObject().put("id", id).put("at", at).put("title", title)
         val prefs = AlarmScheduler.preferences(context)
         val previous = prefs.getString(CURRENT, null)
         return try {
             prefs.edit().putString(CURRENT, record.toString()).commit()
-            // This is an explicit, user-visible alarm-clock countdown. Unlike
-            // allowWhileIdle, alarm-clock delivery is not deferred by Doze quotas.
-            manager.setAlarmClock(AlarmManager.AlarmClockInfo(at, openIntent(context)), operation(context))
+            val exact = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
+            if (exact) {
+                try {
+                    // This is an explicit, user-visible alarm-clock countdown. Unlike
+                    // allowWhileIdle, alarm-clock delivery is not deferred by Doze quotas.
+                    manager.setAlarmClock(AlarmManager.AlarmClockInfo(at, openIntent(context)), operation(context))
+                } catch (_: SecurityException) {
+                    manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation(context))
+                }
+            } else {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation(context))
+            }
             try { showCountdown(context, record) } catch (_: Exception) { /* The deadline is still scheduled. */ }
             true
         } catch (_: Exception) {
@@ -66,7 +74,7 @@ object StudyTimerScheduler {
         }
         val open = openIntent(context)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel) else Notification.Builder(context)
-        builder.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("زمان‌سنج راهیار")
+        builder.setSmallIcon(R.drawable.ic_stat_rahyar).setContentTitle("زمان‌سنج راهیار")
             .setContentText("زمان‌سنج با خاموش‌شدن صفحه ادامه دارد")
             .setWhen(record.getLong("at")).setUsesChronometer(true)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
@@ -163,7 +171,7 @@ class StudyTimerRingingService : Service() {
             Intent(this, StudyTimerRingingService::class.java).setAction("stop"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
-        val notification = builder.setSmallIcon(R.mipmap.ic_launcher)
+        val notification = builder.setSmallIcon(R.drawable.ic_stat_rahyar)
             .setContentTitle(record.optString("title").ifBlank { "زمان تمام شد" })
             .setContentText("زمان تمام شد؛ برای قطع صدا دکمهٔ زیر را بزن.")
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)

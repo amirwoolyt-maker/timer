@@ -207,6 +207,10 @@ export async function resolveEntryId(params: {
   return crypto.randomUUID();
 }
 
+export function gradeHasNoTrack(grade: string): boolean {
+  return grade === 'elementary';
+}
+
 export function validateAndMergeProfile(params: {
   existingProfile: UserProfile;
   existingName: string;
@@ -233,12 +237,17 @@ export function validateAndMergeProfile(params: {
       ? incomingName
       : maskProfanity(params.existingName.trim()) || 'همراه راهیار';
 
-  // Normalize track / subject (Flutter UserProfile uses `subject`; API also accepts `track`)
+  const hasGradePatch = 'grade' in patch;
+  const nextGradeVal = hasGradePatch ? String(patch.grade ?? '').trim().slice(0, 32) : (prev.grade ?? '');
+
+  // Normalize track / subject (Flutter UserProfile uses `subject`; API also accepts `track`).
+  // Grades without a study track always store an empty track.
   const hasTrackPatch = 'track' in patch || 'subject' in patch;
   const rawTrack =
     'track' in patch ? patch.track : 'subject' in patch ? patch.subject : undefined;
-  const nextTrackVal =
-    rawTrack === undefined
+  const nextTrackVal = gradeHasNoTrack(nextGradeVal)
+    ? ''
+    : rawTrack === undefined
       ? (prev.track ?? prev.subject ?? '')
       : maskProfanity(String(rawTrack ?? '').trim()).slice(0, 60);
 
@@ -253,13 +262,11 @@ export function validateAndMergeProfile(params: {
     return { ok: false, status: 400, error: 'Age must be an integer between 6 and 100' };
   }
 
-  const hasGradePatch = 'grade' in patch;
-  const nextGradeVal = hasGradePatch ? String(patch.grade ?? '').trim().slice(0, 32) : (prev.grade ?? '');
-
+  const prevGender = prev.gender ?? '';
   const hasGenderPatch = 'gender' in patch;
   const nextGenderVal = hasGenderPatch
     ? String(patch.gender ?? '').trim().slice(0, 24)
-    : (prev.gender ?? '');
+    : prevGender;
   if (
     hasGenderPatch &&
     nextGenderVal !== '' &&
@@ -268,12 +275,25 @@ export function validateAndMergeProfile(params: {
     return { ok: false, status: 400, error: 'Invalid gender' };
   }
 
-  // Check 30-day lock for age, grade, gender, track/subject
+  // Legacy empty/'unspecified' gender is not locked until a real gender ('male'/'female') is chosen.
+  const genderWasUnset = prevGender === '' || prevGender === 'unspecified';
+  const genderLockedChanged =
+    hasGenderPatch && nextGenderVal !== prevGender && !genderWasUnset;
+  const choseRealGender =
+    hasGenderPatch &&
+    genderWasUnset &&
+    (nextGenderVal === 'male' || nextGenderVal === 'female');
+  const trackLockedChanged =
+    !gradeHasNoTrack(nextGradeVal) &&
+    hasTrackPatch &&
+    nextTrackVal !== (prev.track ?? prev.subject ?? '');
+
+  // Check 30-day lock for age, grade, real gender, and track/subject
   const lockedChanged =
     (hasAgePatch && nextAgeVal !== (prev.age ?? null)) ||
     (hasGradePatch && nextGradeVal !== (prev.grade ?? '')) ||
-    (hasGenderPatch && nextGenderVal !== (prev.gender ?? '')) ||
-    (hasTrackPatch && nextTrackVal !== (prev.track ?? prev.subject ?? ''));
+    genderLockedChanged ||
+    trackLockedChanged;
 
   let nextLockedUpdatedAt = prev.lockedFieldsUpdatedAt;
   if (lockedChanged) {
@@ -294,6 +314,8 @@ export function validateAndMergeProfile(params: {
       }
     }
     nextLockedUpdatedAt = now.toISOString();
+  } else if (choseRealGender) {
+    nextLockedUpdatedAt = now.toISOString();
   }
 
   const nextBio =
@@ -304,11 +326,7 @@ export function validateAndMergeProfile(params: {
   const nextAvatar =
     'avatar' in patch ? String(patch.avatar ?? '').trim().slice(0, 32) : (prev.avatar ?? '');
 
-  const nextPhotoPath =
-    'photoPath' in patch
-      ? String(patch.photoPath ?? '').trim().slice(0, 200)
-      : (prev.photoPath ?? '');
-
+  // Strip device-local photoPath so local filesystem paths never persist in D1.
   const merged: UserProfile = {
     name: nextName,
     age: nextAgeVal,
@@ -318,7 +336,6 @@ export function validateAndMergeProfile(params: {
     track: nextTrackVal,
     subject: nextTrackVal,
     bio: nextBio,
-    ...(nextPhotoPath ? { photoPath: nextPhotoPath } : {}),
     ...(nextLockedUpdatedAt ? { lockedFieldsUpdatedAt: nextLockedUpdatedAt } : {}),
   };
 

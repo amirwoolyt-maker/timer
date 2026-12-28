@@ -129,15 +129,25 @@ class MoreGrid extends ConsumerWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    primary.withValues(alpha: .14),
-                    AppColors.purpleOf(context).withValues(alpha: .10),
+                    Color.alphaBlend(
+                      primary.withValues(alpha: dark ? .24 : .12),
+                      Theme.of(context).bottomSheetTheme.backgroundColor ??
+                          Theme.of(context).colorScheme.surface,
+                    ).withValues(alpha: dark ? .92 : .95),
+                    Color.alphaBlend(
+                      AppColors.purpleOf(
+                        context,
+                      ).withValues(alpha: dark ? .24 : .10),
+                      Theme.of(context).bottomSheetTheme.backgroundColor ??
+                          Theme.of(context).colorScheme.surface,
+                    ).withValues(alpha: dark ? .92 : .95),
                   ],
                   begin: AlignmentDirectional.topStart,
                   end: AlignmentDirectional.bottomEnd,
                 ),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: AppColors.purpleOf(context).withValues(alpha: .28),
+                  color: AppColors.purpleOf(context).withValues(alpha: .36),
                 ),
               ),
               child: Row(
@@ -187,77 +197,93 @@ class MoreGrid extends ConsumerWidget {
           const SizedBox(height: 4),
           for (final group in groups) ...[
             SectionTitle(english ? group.en : group.fa),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: group.indices.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 9,
-                mainAxisSpacing: 9,
-                mainAxisExtent:
-                    152 +
-                    (MediaQuery.textScalerOf(context).scale(12) - 12)
-                            .clamp(0.0, 20.0) *
-                        3.6,
-              ),
-              itemBuilder: (context, pos) {
-                final index = group.indices[pos];
-                final item = items[index];
-                return InkWell(
-                  onTap: () => onSelect(item.$1),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.all(13),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: Theme.of(context).dividerColor,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: group.color.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: group.color.withValues(alpha: .22),
-                            ),
-                          ),
-                          child: Icon(item.$4, color: group.color, size: 20),
-                        ),
-                        const Spacer(),
-                        Tooltip(
-                          message: english ? englishNames[index] : item.$2,
-                          child: Text(
-                            english ? englishNames[index] : item.$2,
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        if ((english ? englishDescriptions[index] : item.$3)
-                            .isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            english ? englishDescriptions[index] : item.$3,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: muted, fontSize: 10),
-                          ),
-                        ],
-                      ],
-                    ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 900
+                    ? 4
+                    : (constraints.maxWidth >= 600 ? 3 : 2);
+                final textExtra =
+                    (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(
+                      0.0,
+                      20.0,
+                    );
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: group.indices.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    crossAxisSpacing: 9,
+                    mainAxisSpacing: 9,
+                    mainAxisExtent: 124 + textExtra * 3.2,
                   ),
+                  itemBuilder: (context, pos) {
+                    final index = group.indices[pos];
+                    final item = items[index];
+                    return InkWell(
+                      onTap: () => onSelect(item.$1),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: Theme.of(context).dividerColor,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: group.color.withValues(alpha: .14),
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(
+                                  color: group.color.withValues(alpha: .22),
+                                ),
+                              ),
+                              child: Icon(
+                                item.$4,
+                                color: group.color,
+                                size: 19,
+                              ),
+                            ),
+                            const Spacer(),
+                            Tooltip(
+                              message: english ? englishNames[index] : item.$2,
+                              child: Text(
+                                english ? englishNames[index] : item.$2,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            if ((english
+                                    ? englishDescriptions[index]
+                                    : item.$3)
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                english
+                                    ? englishDescriptions[index]
+                                    : item.$3,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: muted, fontSize: 10.5),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -402,6 +428,10 @@ class DashboardPage extends ConsumerWidget {
             }
             final hours = peak.keys.toList()
               ..sort((a, b) => peak[b]!.compareTo(peak[a]!));
+            final dark = Theme.of(context).brightness == Brightness.dark;
+            final heroBase =
+                Theme.of(context).bottomSheetTheme.backgroundColor ??
+                Theme.of(context).colorScheme.surface;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -411,14 +441,20 @@ class DashboardPage extends ConsumerWidget {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        primary.withValues(alpha: .15),
-                        purple.withValues(alpha: .11),
+                        Color.alphaBlend(
+                          primary.withValues(alpha: dark ? .24 : .12),
+                          heroBase,
+                        ).withValues(alpha: dark ? .94 : .96),
+                        Color.alphaBlend(
+                          purple.withValues(alpha: dark ? .20 : .10),
+                          heroBase,
+                        ).withValues(alpha: dark ? .94 : .96),
                       ],
                       begin: AlignmentDirectional.topStart,
                       end: AlignmentDirectional.bottomEnd,
                     ),
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: primary.withValues(alpha: .28)),
+                    border: Border.all(color: primary.withValues(alpha: .36)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,7 +535,7 @@ class DashboardPage extends ConsumerWidget {
                             child: Text(
                               english
                                   ? '${snapshot.currentLevelXp}/${snapshot.nextLevelXp} XP (${snapshot.levelPercent}%)'
-                                  : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} XP (${faDigits(snapshot.levelPercent)}٪)',
+                                  : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪)',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),
@@ -529,13 +565,23 @@ class DashboardPage extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  english
-                      ? 'Calculated from your saved activity.'
-                      : 'همه آمار از کارها و جلسه‌های واقعی تو محاسبه می‌شود.',
-                  style: TextStyle(
-                    color: AppColors.mutedOf(context),
-                    fontSize: 12,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.textScrimOf(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    english
+                        ? 'Calculated from your saved activity.'
+                        : 'همه آمار از کارها و جلسه‌های واقعی تو محاسبه می‌شود.',
+                    style: TextStyle(
+                      color: AppColors.mutedOf(context),
+                      fontSize: 12,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -640,6 +686,7 @@ class DashboardPage extends ConsumerWidget {
                 ),
                 SectionTitle(english ? 'Daily habits' : 'عادت‌های روزانه'),
                 const _HabitsPanel(),
+                const SizedBox(height: 84),
               ],
             );
           },
@@ -962,8 +1009,6 @@ class QuestsAndHabitsPage extends ConsumerWidget {
           ),
           SectionTitle(
             english ? 'Personal quests' : 'مأموریت‌های شخصی',
-            action: english ? '+ New quest' : '+ مأموریت جدید',
-            onTap: () => _openCustomQuestSheet(context, ref, customRows),
           ),
           SizedBox(
             width: double.infinity,
@@ -1231,8 +1276,13 @@ class QuestsAndHabitsPage extends ConsumerWidget {
     );
 
     if (saved != true) return;
-    final target = (int.tryParse(targetCtrl.text.trim()) ?? 3).clamp(1, 999);
-    final xp = (int.tryParse(xpCtrl.text.trim()) ?? 40).clamp(5, 1000);
+    final target =
+        (int.tryParse(normalizeEmailCode(targetCtrl.text.trim())) ?? 3).clamp(
+          1,
+          999,
+        );
+    final xp = (int.tryParse(normalizeEmailCode(xpCtrl.text.trim())) ?? 40)
+        .clamp(5, 1000);
     final current = ((existing?['current'] as num?)?.toInt() ?? 0).clamp(
       0,
       target,
@@ -1501,6 +1551,22 @@ class JalaliCalendarPage extends ConsumerStatefulWidget {
 
 class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
   Jalali month = Jalali.now(), selected = Jalali.now();
+
+  DailySchedule? _resolveHiveSchedule({
+    required DateTime date,
+    required String dateIso,
+    required List<DailySchedule> allSchedules,
+  }) {
+    for (final schedule in allSchedules) {
+      if (schedule.id == dateIso) return schedule;
+    }
+    return findRecurringScheduleTemplate(
+      allSchedules,
+      date,
+      jalaliDayIndex(date),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final english = ref.watch(languageProvider);
@@ -1512,20 +1578,53 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
         ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
     final weeklySlots = parseWeeklySlots(prefs);
     final weeklyExceptions = parseWeeklyExceptions(prefs);
+    final hiveRepo = ref.watch(konkoorRepositoryProvider).asData?.value;
+    final hiveSchedules =
+        ref.watch(allSchedulesProvider).asData?.value ??
+        const <DailySchedule>[];
+    final hiveBlockExceptions =
+        ref.watch(plannerBlockExceptionsProvider).asData?.value ??
+        const <String, Map<String, String>>{};
 
     final first = month.copy(day: 1).toDateTime(),
         offset = (first.weekday + 1) % 7,
         length = month.monthLength;
-    final selectedDate = selected.toDateTime();
+    final selectedDate = DailySchedule.normalizeDate(selected.toDateTime());
     final selectedIso = weeklyDateIso(selectedDate);
     final selectedDayIdx = jalaliDayIndex(selectedDate);
+    final hiveSelectedSchedule = hiveRepo == null
+        ? null
+        : _resolveHiveSchedule(
+            date: selectedDate,
+            dateIso: selectedIso,
+            allSchedules: hiveSchedules,
+          );
+    final useHiveForSelected =
+        hiveSelectedSchedule != null &&
+        (hiveSelectedSchedule.id == selectedIso ||
+            hiveSelectedSchedule.blocks.isNotEmpty);
+    final hiveDayException =
+        hiveSelectedSchedule != null &&
+            hiveSelectedSchedule.id == selectedIso &&
+            hiveSelectedSchedule.isHoliday
+        ? hiveSelectedSchedule.exceptionReason
+        : null;
     final daySlots = weeklySlots
         .where((s) => s.dayIndex == selectedDayIdx)
         .toList()
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
-    final dayException = weeklyExceptions
+    final legacyDayException = weeklyExceptions
         .where((e) => e.date == selectedIso && e.slotId == null)
         .firstOrNull;
+    final activeDayExceptionReason =
+        hiveDayException ?? legacyDayException?.reason;
+    final hasDayException =
+        hiveDayException != null || legacyDayException != null;
+
+    final selectedHiveBlocks = hiveSelectedSchedule?.blocks.toList() ?? [];
+    selectedHiveBlocks.sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
+    final selectedBlockExceptions =
+        hiveBlockExceptions[selectedIso] ?? const <String, String>{};
 
     return PageFrame(
       child: Column(
@@ -1557,12 +1656,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                       ),
                     ),
                   ),
-                  Icon(
-                    english
-                        ? Icons.chevron_right_rounded
-                        : Icons.chevron_left_rounded,
-                    color: primary,
-                  ),
+                  Icon(Icons.chevron_right_rounded, color: primary),
                 ],
               ),
             ),
@@ -1571,12 +1665,13 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
           Row(
             children: [
               IconButton(
+                tooltip: english ? 'Previous month' : 'ماه قبل',
                 onPressed: () => setState(() => month = month.addMonths(-1)),
-                icon: const Icon(Icons.chevron_right),
+                icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
                 child: Text(
-                  formatJalaliMonthYear(month),
+                  formatJalaliMonthYear(month, english: english),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
@@ -1585,8 +1680,9 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                 ),
               ),
               IconButton(
+                tooltip: english ? 'Next month' : 'ماه بعد',
                 onPressed: () => setState(() => month = month.addMonths(1)),
-                icon: const Icon(Icons.chevron_left),
+                icon: const Icon(Icons.chevron_right),
               ),
             ],
           ),
@@ -1601,7 +1697,9 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج']
+                  children: (english
+                          ? ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr']
+                          : ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'])
                       .map(
                         (value) => Text(
                           value,
@@ -1631,8 +1729,21 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                             value.year == selected.year &&
                             value.month == selected.month &&
                             value.day == selected.day;
-                    final dayIso = weeklyDateIso(value.toDateTime());
-                    final hasEx = weeklyExceptions.any((e) => e.date == dayIso);
+                    final dayDate = DailySchedule.normalizeDate(
+                      value.toDateTime(),
+                    );
+                    final dayIso = weeklyDateIso(dayDate);
+                    final hiveScheduleForDay = hiveRepo == null
+                        ? null
+                        : hiveSchedules
+                              .where((s) => s.id == dayIso)
+                              .firstOrNull;
+                    final hasHiveEx =
+                        (hiveScheduleForDay?.isHoliday ?? false) ||
+                        (hiveBlockExceptions[dayIso]?.isNotEmpty ?? false);
+                    final hasEx =
+                        hasHiveEx ||
+                        weeklyExceptions.any((e) => e.date == dayIso);
                     return InkWell(
                       onTap: () => setState(() => selected = value),
                       child: Container(
@@ -1645,7 +1756,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              faDigits(day),
+                              english ? '$day' : faDigits(day),
                               style: TextStyle(
                                 color: active
                                     ? onPrimary
@@ -1673,15 +1784,50 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
           ),
           SectionTitle(
             english ? 'Weekly schedule' : 'برنامه نقشه هفتگی این روز',
-            action: dayException != null
+            action: hasDayException
                 ? (english ? 'Remove exception' : 'حذف استثنا')
                 : (english ? '+ Exception' : '+ ثبت استثنا'),
             onTap: () async {
-              if (dayException != null) {
+              final reason = english
+                  ? 'Day off / exception'
+                  : 'کلاس تعطیل است / استثنا';
+              if (hiveRepo != null) {
+                final existing = hiveRepo.getSchedule(selectedIso);
+                final base =
+                    existing ??
+                    (hiveSelectedSchedule != null
+                        ? DailySchedule(
+                            id: selectedIso,
+                            date: selectedDate,
+                            dynamicColumns: hiveSelectedSchedule.dynamicColumns
+                                .isNotEmpty
+                                ? hiveSelectedSchedule.dynamicColumns
+                                : hiveRepo.getEffectiveDefaultColumns(),
+                            blocks: hiveSelectedSchedule.blocks
+                                .map((b) => b.copyWith(isCompleted: false))
+                                .toList(),
+                            repeatWeekly: false,
+                          )
+                        : DailySchedule(
+                            id: selectedIso,
+                            date: selectedDate,
+                            dynamicColumns:
+                                hiveRepo.getEffectiveDefaultColumns(),
+                          ));
+                await hiveRepo.upsertSchedule(
+                  base.copyWith(
+                    isHoliday: !hasDayException,
+                    exceptionReason: hasDayException ? '' : reason,
+                  ),
+                );
+              }
+              if (hasDayException) {
                 await saveWeeklyExceptions(
                   ref,
                   weeklyExceptions
-                      .where((e) => e.id != dayException.id)
+                      .where(
+                        (e) => !(e.date == selectedIso && e.slotId == null),
+                      )
                       .toList(),
                 );
               } else {
@@ -1690,22 +1836,52 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                   WeeklyException(
                     id: const Uuid().v4(),
                     date: selectedIso,
-                    reason: english
-                        ? 'Day off / exception'
-                        : 'کلاس تعطیل است / استثنا',
+                    reason: reason,
                   ),
                 ]);
               }
             },
           ),
-          if (dayException != null)
+          if (hasDayException)
             InfoTile(
               icon: Icons.event_busy_rounded,
-              title: english ? 'Day exception active' : 'استثنا برای این روز فعال است',
-              subtitle: dayException.reason,
+              title: english
+                  ? 'Day exception active'
+                  : 'استثنا برای این روز فعال است',
+              subtitle: (activeDayExceptionReason ?? '').isEmpty
+                  ? (english ? 'Day off / exception' : 'استثنای روز')
+                  : activeDayExceptionReason!,
               color: red,
             ),
-          if (daySlots.isEmpty)
+          if (useHiveForSelected && selectedHiveBlocks.isNotEmpty)
+            Column(
+              children: selectedHiveBlocks.map((block) {
+                final blockExReason = selectedBlockExceptions[block.id];
+                final blockEx = hasDayException || blockExReason != null;
+                final blockColor = blockEx
+                    ? red
+                    : resolveColorByHex(block.colorHex);
+                final blockIcon = resolveIconByKey(block.iconKey);
+                final isFullDay =
+                    block.startMinutes == 0 && block.endMinutes >= 1440;
+                final timeLabel = isFullDay
+                    ? (english ? 'Full day' : 'تمام روز')
+                    : (english
+                          ? '${block.startTime}–${block.endTime}'
+                          : '${faDigits(block.startTime)}–${faDigits(block.endTime)}');
+                return InfoTile(
+                  icon: blockIcon,
+                  title: blockEx
+                      ? '${block.subjectTitle} (${english ? 'Exception' : 'استثنا'})'
+                      : block.subjectTitle,
+                  subtitle: blockExReason != null && blockExReason.isNotEmpty
+                      ? '$timeLabel · $blockExReason'
+                      : timeLabel,
+                  color: blockColor,
+                );
+              }).toList(),
+            )
+          else if (daySlots.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
@@ -1719,7 +1895,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
             Column(
               children: daySlots.map((slot) {
                 final slotEx =
-                    dayException != null ||
+                    hasDayException ||
                     weeklyExceptions.any(
                       (e) => e.date == selectedIso && e.slotId == slot.id,
                     );
@@ -1727,7 +1903,9 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                 final slotIcon = resolveIconByKey(slot.icon);
                 return InfoTile(
                   icon: slotIcon,
-                  title: slotEx ? '${slot.title} (استثنا)' : slot.title,
+                  title: slotEx
+                      ? '${slot.title} (${english ? 'Exception' : 'استثنا'})'
+                      : slot.title,
                   subtitle: slot.slotType == 'fullDay'
                       ? (english ? 'Full day' : 'تمام روز')
                       : slot.slotType == 'routine'
@@ -1760,7 +1938,9 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                       .toList();
                   return list.isEmpty
                       ? Text(
-                          'برای این روز کاری ثبت نشده.',
+                          english
+                              ? 'No tasks scheduled for this day.'
+                              : 'برای این روز کاری ثبت نشده.',
                           style: TextStyle(
                             color: AppColors.mutedOf(context),
                             fontSize: 12,
@@ -1773,7 +1953,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                                   icon: Icons.check_circle_outline_rounded,
                                   title: task.title,
                                   subtitle: task.completed
-                                      ? 'تکمیل‌شده'
+                                      ? (english ? 'Completed' : 'تکمیل‌شده')
                                       : formatClock(task.dueAt!),
                                   color: primary,
                                 ),
@@ -1790,10 +1970,15 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
   }
 
   Future<void> _calendarTask(BuildContext context) async {
+    final english = ref.read(languageProvider);
     final values = await _toolForm(
       context,
-      title: 'کار جدید برای ${formatJalali(selected.toDateTime())}',
-      fields: [('title', 'عنوان کار'), ('description', 'توضیحات')],
+      title: english
+          ? 'New task for ${formatJalali(selected.toDateTime())}'
+          : 'کار جدید برای ${formatJalali(selected.toDateTime())}',
+      fields: english
+          ? [('title', 'Task title'), ('description', 'Notes')]
+          : [('title', 'عنوان کار'), ('description', 'توضیحات')],
     );
     if (values == null || !mounted) return;
     final db = ref.read(databaseProvider);
@@ -2311,16 +2496,29 @@ class ProjectsPage extends ConsumerWidget {
                                       ),
                                     ),
                                     secondary: IconButton(
-                                      onPressed: () => _saveProjectMeta(
-                                        modalRef,
-                                        project.id,
-                                        (
-                                          status: meta.status,
-                                          milestones: meta.milestones
-                                              .where((item) => item.id != m.id)
-                                              .toList(),
-                                        ),
-                                      ),
+                                      tooltip: english
+                                          ? 'Delete milestone'
+                                          : 'حذف گام',
+                                      onPressed: () async {
+                                        final confirmed = await _toolConfirm(
+                                          ctx,
+                                          english
+                                              ? 'Delete this milestone?'
+                                              : 'این گام حذف شود؟',
+                                          english: english,
+                                        );
+                                        if (!confirmed || !ctx.mounted) return;
+                                        await _saveProjectMeta(
+                                          modalRef,
+                                          project.id,
+                                          (
+                                            status: meta.status,
+                                            milestones: meta.milestones
+                                                .where((item) => item.id != m.id)
+                                                .toList(),
+                                          ),
+                                        );
+                                      },
                                       icon: Icon(
                                         Icons.delete_outline,
                                         size: 18,
@@ -2615,10 +2813,10 @@ class ProjectsPage extends ConsumerWidget {
                                           ),
                                         ),
                                         child: selected
-                                            ? const Icon(
+                                            ? Icon(
                                                 Icons.check_rounded,
                                                 size: 17,
-                                                color: Colors.white,
+                                                color: AppColors.onColor(color),
                                               )
                                             : null,
                                       ),
@@ -3253,12 +3451,32 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
   }
 
   bool _easyOnly() {
-    final prefs = ref
-        .read(preferencesProvider)
-        .maybeWhen(data: (rows) => rows, orElse: () => const <AppPreference>[]);
-    final grade =
-        prefs.where((r) => r.key == 'profile.grade').firstOrNull?.value ??
-        'elementary';
+    final user = ref.read(cloudUserProvider).asData?.value;
+    var grade = (user?.profile.grade ?? '').trim();
+    if (grade.isEmpty) {
+      final prefs = ref
+          .read(preferencesProvider)
+          .maybeWhen(
+            data: (rows) => rows,
+            orElse: () => const <AppPreference>[],
+          );
+      final scopedKey = user == null
+          ? 'profile.grade'
+          : 'profile.grade:${user.id}';
+      grade =
+          prefs.where((r) => r.key == scopedKey).firstOrNull?.value.trim() ??
+          '';
+      if (grade.isEmpty && user == null) {
+        grade =
+            prefs
+                .where((r) => r.key == 'profile.grade')
+                .firstOrNull
+                ?.value
+                .trim() ??
+            '';
+      }
+    }
+    if (grade.isEmpty) grade = 'elementary';
     return {
       'elementary',
       '7',
@@ -3877,6 +4095,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch account and preferences so _easyOnly() stays reactive when session resolves.
+    ref.watch(cloudUserProvider);
+    final prefsState = ref.watch(preferencesProvider);
     ref.listen<AsyncValue<List<Alarm>>>(alarmsProvider, (_, next) {
       if (next.hasValue) Future.microtask(_checkAlarms);
     });
@@ -3895,7 +4116,7 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: ref.watch(preferencesProvider).hasValue ? _add : null,
+            onPressed: prefsState.hasValue ? _add : null,
             icon: const Icon(Icons.add),
             label: const Text('آلارم جدید'),
           ),
@@ -4027,9 +4248,16 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                                     (k) => k.startsWith('${alarm.id}:'),
                                   );
                                   final db = ref.read(databaseProvider);
-                                  await (db.delete(
-                                    db.alarms,
-                                  )..where((r) => r.id.equals(alarm.id))).go();
+                                  await db.transaction(() async {
+                                    await (db.delete(
+                                      db.alarms,
+                                    )..where((r) => r.id.equals(alarm.id))).go();
+                                    await CloudSyncService.recordTombstone(
+                                      db,
+                                      'alarms',
+                                      alarm.id,
+                                    );
+                                  });
                                 },
                                 icon: const Icon(
                                   Icons.delete_outline,
@@ -4972,6 +5200,7 @@ class StudyRoomsPage extends ConsumerWidget {
   static const _key = 'tools.rooms';
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final english = ref.watch(languageProvider);
     final rows = _toolRecords(ref, _key);
     return _ToolLoading(
       child: PageFrame(
@@ -4992,11 +5221,16 @@ class StudyRoomsPage extends ConsumerWidget {
                 onPressed: () async {
                   final result = await _toolForm(
                     context,
-                    title: 'اتاق جدید',
-                    fields: [
-                      ('name', 'نام اتاق'),
-                      ('description', 'موضوع و قوانین'),
-                    ],
+                    title: english ? 'New room' : 'اتاق جدید',
+                    fields: english
+                        ? [
+                            ('name', 'Room name'),
+                            ('description', 'Topic and rules'),
+                          ]
+                        : [
+                            ('name', 'نام اتاق'),
+                            ('description', 'موضوع و قوانین'),
+                          ],
                   );
                   if (result == null) return;
                   await _saveToolRecords(ref, _key, [
@@ -5009,15 +5243,19 @@ class StudyRoomsPage extends ConsumerWidget {
                   ]);
                 },
                 icon: const Icon(Icons.add),
-                label: const Text('اتاق جدید'),
+                label: Text(english ? 'New room' : 'اتاق جدید'),
               ),
             ),
             const SizedBox(height: 14),
             if (rows.isEmpty)
               InfoTile(
                 icon: Icons.groups_outlined,
-                title: 'اولین اتاقت را بساز',
-                subtitle: 'اتاق‌ها پس از بستن برنامه هم نگه داشته می‌شوند.',
+                title: english
+                    ? 'Create your first room'
+                    : 'اولین اتاقت را بساز',
+                subtitle: english
+                    ? 'Rooms stay saved even after you close the app.'
+                    : 'اتاق‌ها پس از بستن برنامه هم نگه داشته می‌شوند.',
                 color: Theme.of(context).colorScheme.primary,
               ),
             ...rows.map(
@@ -5034,11 +5272,12 @@ class StudyRoomsPage extends ConsumerWidget {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'حذف اتاق',
+                          tooltip: english ? 'Delete room' : 'حذف اتاق',
                           onPressed: () async {
                             if (await _toolConfirm(
                               context,
-                              'این اتاق حذف شود؟',
+                              english ? 'Delete this room?' : 'این اتاق حذف شود؟',
+                              english: english,
                             )) {
                               await _saveToolRecords(
                                 ref,
@@ -5071,7 +5310,11 @@ class StudyRoomsPage extends ConsumerWidget {
                         ),
                       ),
                       icon: const Icon(Icons.play_arrow, size: 18),
-                      label: const Text('ورود و شروع مطالعه'),
+                      label: Text(
+                        english
+                            ? 'Enter & start studying'
+                            : 'ورود و شروع مطالعه',
+                      ),
                     ),
                   ],
                 ),
@@ -5891,8 +6134,13 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
   }
 
   Future<Position?> _position({bool request = true}) async {
+    final english = ref.read(languageProvider);
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw Exception('مکان‌یابی دستگاه خاموش است.');
+      throw Exception(
+        english
+            ? 'Device location services are off.'
+            : 'مکان‌یابی دستگاه خاموش است.',
+      );
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied && request) {
@@ -5901,7 +6149,9 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
       throw Exception(
-        'مجوز مکان لازم است؛ دسترسی را از تنظیمات دستگاه فعال کن.',
+        english
+            ? 'Location permission is required; enable it in device settings.'
+            : 'مجوز مکان لازم است؛ دسترسی را از تنظیمات دستگاه فعال کن.',
       );
     }
     return Geolocator.getCurrentPosition(
@@ -5914,6 +6164,7 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
 
   Future<void> _check({bool auto = false}) async {
     if (_checking) return;
+    final english = ref.read(languageProvider);
     final rows = _toolRecords(ref, 'tools.places', listen: false);
     if (auto && rows.every((r) => r['enabled'] != true)) return;
     setState(() => _checking = true);
@@ -5935,7 +6186,9 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
             if (mounted) {
               _toolNotice(
                 context,
-                'رسیدی: ${row['title']} — ${row['description']}',
+                english
+                    ? 'Arrived: ${row['title']} — ${row['description']}'
+                    : 'رسیدی: ${row['title']} — ${row['description']}',
               );
             }
           }
@@ -5945,8 +6198,9 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
       }
       if (mounted) {
         setState(
-          () => _status =
-              'مکان بررسی شد · ${faDigits(nearby)} یادآور در نزدیکی تو',
+          () => _status = english
+              ? 'Location checked · $nearby reminder(s) nearby'
+              : 'مکان بررسی شد · ${faDigits(nearby)} یادآور در نزدیکی تو',
         );
       }
     } catch (error) {
@@ -5962,21 +6216,35 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
 
   Future<void> _add() async {
     if (_checking) return;
+    final english = ref.read(languageProvider);
     final values = await _toolForm(
       context,
-      title: 'یادآور مکان جدید',
-      fields: [
-        ('title', 'نام مکان'),
-        ('description', 'وقتی رسیدم یادآوری کن'),
-        ('radius', 'شعاع یادآوری به متر'),
-      ],
+      title: english ? 'New place reminder' : 'یادآور مکان جدید',
+      fields: english
+          ? [
+              ('title', 'Place name'),
+              ('description', 'Remind me to'),
+              ('radius', 'Radius in meters'),
+            ]
+          : [
+              ('title', 'نام مکان'),
+              ('description', 'وقتی رسیدم یادآوری کن'),
+              ('radius', 'شعاع یادآوری به متر'),
+            ],
       initial: {'radius': '150'},
       optional: {},
     );
     if (values == null || !mounted) return;
     final radius = int.tryParse(_toolAscii(values['radius']!));
     if (radius == null || radius < 50 || radius > 10000) {
-      if (mounted) _toolNotice(context, 'شعاع باید بین ۵۰ تا ۱۰۰۰۰ متر باشد.');
+      if (mounted) {
+        _toolNotice(
+          context,
+          english
+              ? 'Radius must be between 50 and 10000 meters.'
+              : 'شعاع باید بین ۵۰ تا ۱۰۰۰۰ متر باشد.',
+        );
+      }
       return;
     }
     setState(() => _checking = true);
@@ -5995,7 +6263,14 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
           'enabled': true,
         },
       ]);
-      if (mounted) _toolNotice(context, 'این مکان با موقعیت فعلی ذخیره شد.');
+      if (mounted) {
+        _toolNotice(
+          context,
+          english
+              ? 'Saved with your current location.'
+              : 'این مکان با موقعیت فعلی ذخیره شد.',
+        );
+      }
     } catch (error) {
       if (mounted) {
         _toolNotice(context, error.toString().replaceFirst('Exception: ', ''));
@@ -6007,6 +6282,7 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
 
   @override
   Widget build(BuildContext context) {
+    final english = ref.watch(languageProvider);
     final rows = _toolRecords(ref, 'tools.places');
     return _ToolLoading(
       child: PageFrame(
@@ -6026,14 +6302,20 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
               child: FilledButton.icon(
                 onPressed: _checking ? null : _add,
                 icon: const Icon(Icons.add_location_alt_outlined),
-                label: const Text('افزودن مکان فعلی'),
+                label: Text(
+                  english ? 'Add current location' : 'افزودن مکان فعلی',
+                ),
               ),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _checking ? null : () => _check(),
               icon: const Icon(Icons.my_location, size: 17),
-              label: Text(_checking ? 'در حال بررسی...' : 'بررسی مکان من'),
+              label: Text(
+                _checking
+                    ? (english ? 'Checking...' : 'در حال بررسی...')
+                    : (english ? 'Check my location' : 'بررسی مکان من'),
+              ),
             ),
             if (_status != null)
               Padding(
@@ -6082,7 +6364,9 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
                       ],
                     ),
                     Text(
-                      '${row['description']} · شعاع ${faDigits(row['radius']!)} متر',
+                      english
+                          ? '${row['description']} · Radius ${row['radius']} m'
+                          : '${row['description']} · شعاع ${faDigits(row['radius']!)} متر',
                       style: TextStyle(
                         color: AppColors.mutedOf(context),
                         fontSize: 12,
@@ -6097,11 +6381,11 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
                               'https://www.openstreetmap.org/?mlat=${row['latitude']}&mlon=${row['longitude']}#map=17/${row['latitude']}/${row['longitude']}',
                             ),
                             icon: const Icon(Icons.map_outlined, size: 17),
-                            label: const Text('نمایش نقشه'),
+                            label: Text(english ? 'View map' : 'نمایش نقشه'),
                           ),
                         ),
                         IconButton(
-                          tooltip: 'حذف یادآور',
+                          tooltip: english ? 'Delete reminder' : 'حذف یادآور',
                           onPressed: () => _saveToolRecords(
                             ref,
                             'tools.places',
@@ -6118,8 +6402,10 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
             if (rows.isEmpty)
               InfoTile(
                 icon: Icons.location_on_outlined,
-                title: 'مکانی ذخیره نشده',
-                subtitle: 'در محل مورد نظر، افزودن مکان فعلی را بزن.',
+                title: english ? 'No places saved' : 'مکانی ذخیره نشده',
+                subtitle: english
+                    ? 'Tap "Add current location" when you are at the spot.'
+                    : 'در محل مورد نظر، افزودن مکان فعلی را بزن.',
                 color: Theme.of(context).colorScheme.primary,
               ),
           ],
@@ -6469,7 +6755,9 @@ class _HabitsPanel extends ConsumerWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'انتقال عادت به سطل زباله',
+                        tooltip: english
+                            ? 'Move habit to trash'
+                            : 'انتقال عادت به سطل زباله',
                         onPressed: () =>
                             _trashToolRecord(ref, 'tools.habits', row, rows),
                         visualDensity: VisualDensity.compact,
@@ -6517,10 +6805,12 @@ class _HabitsPanel extends ConsumerWidget {
                               ),
                             ),
                             child: completed
-                                ? const Icon(
+                                ? Icon(
                                     Icons.check_rounded,
                                     size: 9,
-                                    color: Colors.white,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimary,
                                   )
                                 : null,
                           );

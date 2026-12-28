@@ -354,77 +354,88 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 28 + bottomInset),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const PlannerNotificationSettingsCard(),
-                      const SizedBox(height: 14),
-                      if (onlineEnabled)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.cloud_done_outlined,
-                              color: accent,
-                            ),
-                            title: Text(
-                              english ? 'Online account' : 'مدیریت حساب و ایمیل',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            subtitle: Text(
-                              user != null
-                                  ? user.email
-                                  : (english
-                                        ? 'Email OTP sign-in for leaderboards & forum'
-                                        : 'ورود ایمیلی برای لیدربوردها و تالار گفت‌وگو'),
-                            ),
-                            trailing: Icon(
-                              english
-                                  ? Icons.chevron_right_rounded
-                                  : Icons.chevron_left_rounded,
-                            ),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SceneScaffold(
-                                  title: english ? 'Account' : 'حساب کاربری',
-                                  body: const AccountPage(),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const PlannerNotificationSettingsCard(),
+                          const SizedBox(height: 14),
+                          if (onlineEnabled)
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.cloud_done_outlined,
+                                  color: accent,
+                                ),
+                                title: Text(
+                                  english
+                                      ? 'Online account'
+                                      : 'مدیریت حساب و ایمیل',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  user != null
+                                      ? user.email
+                                      : (english
+                                            ? 'Email OTP sign-in for leaderboards & forum'
+                                            : 'ورود ایمیلی برای لیدربوردها و تالار گفت‌وگو'),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                ),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SceneScaffold(
+                                      title: english ? 'Account' : 'حساب کاربری',
+                                      body: const AccountPage(),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: ListTile(
+                              leading: Icon(Icons.storage_rounded, color: accent),
+                              title: Text(
+                                english ? 'Offline storage' : 'ذخیره‌سازی آفلاین',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                english
+                                    ? 'Local SQLite & Hive CE databases • private on this device'
+                                    : 'پایگاه داده محلی SQLite و Hive CE · داده‌ها روی دستگاه می‌ماند',
+                              ),
+                            ),
                           ),
-                        ),
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: Icon(Icons.storage_rounded, color: accent),
-                          title: Text(
-                            english ? 'Offline storage' : 'ذخیره‌سازی آفلاین',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          Card(
+                            child: ListTile(
+                              leading: const RahyarLogo(size: 28),
+                              title: Text(
+                                english
+                                    ? 'Rahyar 1.0.0'
+                                    : 'راهیار · نسخه ۱.۰.۰',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                english
+                                    ? 'Personal study planner & focus companion'
+                                    : 'همراه برنامه‌ریزی درسی، تمرکز و رشد شخصی',
+                              ),
+                            ),
                           ),
-                          subtitle: Text(
-                            english
-                                ? 'Local SQLite & Hive CE databases • private on this device'
-                                : 'پایگاه داده محلی SQLite و Hive CE · داده‌ها روی دستگاه می‌ماند',
-                          ),
-                        ),
+                        ],
                       ),
-                      Card(
-                        child: ListTile(
-                          leading: const RahyarLogo(size: 28),
-                          title: Text(
-                            english ? 'Rahyar 1.0.0' : 'راهیار · نسخه ۱.۰.۰',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: Text(
-                            english
-                                ? 'Personal study planner & focus companion'
-                                : 'همراه برنامه‌ریزی درسی، تمرکز و رشد شخصی',
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -619,9 +630,9 @@ class _SceneChoiceCardState extends State<SceneChoiceCard> {
                       const SizedBox(height: 4),
                       Text(
                         english ? scene.descriptionEn : scene.description,
-                        maxLines: 3,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, height: 1.55),
+                        style: const TextStyle(fontSize: 11, height: 1.45),
                       ),
                     ],
                   ),

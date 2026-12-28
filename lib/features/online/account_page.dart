@@ -6,6 +6,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/rahyar_logo.dart';
 import '../../data/online/online_backend.dart';
+import '../../data/repositories/providers.dart';
 import 'profile_setup_page.dart';
 
 enum _AuthMode { login, register, forgot, otp }
@@ -469,7 +470,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 13.5,
-              color: selected ? Colors.white : muted,
+              color: selected
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : muted,
             ),
           ),
         ),
@@ -481,7 +484,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         24,
         24,
         24,
-        112 + MediaQuery.paddingOf(context).bottom,
+        (widget.onContinueOffline != null ? 24 : 36) +
+            MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -501,12 +505,21 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            english
-                ? 'For the days you want to move forward'
-                : 'برای روزهایی که می‌خواهی جلوتر بروی',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: muted, height: 1.7),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.textScrimOf(context),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                english
+                    ? 'For the days you want to move forward'
+                    : 'برای روزهایی که می‌خواهی جلوتر بروی',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: muted, height: 1.5),
+              ),
+            ),
           ),
           const SizedBox(height: 22),
           AnimatedSize(
@@ -1012,12 +1025,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           borderRadius: BorderRadius.circular(15),
                         ),
                       ),
-                      icon: Icon(
-                        english
-                            ? Icons.arrow_forward_rounded
-                            : Icons.arrow_back_rounded,
-                        size: 20,
-                      ),
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                       label: Text(
                         _remaining > 0
                             ? (english
@@ -1161,8 +1169,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           const SizedBox(height: 10),
           Text(
             english
-                ? 'Your account is created on first verification. Personal tasks and notes stay on this device and are never uploaded automatically.'
-                : 'با اولین تأیید، حسابت ساخته می‌شود. کارها و یادداشت‌های شخصی روی همین دستگاه می‌مانند و خودکار منتشر نمی‌شوند.',
+                ? 'When signed in, your tasks, notes, and study data automatically sync to the cloud so you can access them across devices. Offline-only mode stays on this device.'
+                : 'در حالت ورود به حساب، کارها، یادداشت‌ها و داده‌های مطالعاتی به‌صورت خودکار با فضای ابری همگام‌سازی می‌شوند. در حالت آفلاین همه چیز روی همین دستگاه می‌ماند.',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 11, height: 1.9),
           ),
@@ -1174,6 +1182,16 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   Widget _profile(BuildContext context, CloudUser user) {
     final english = ref.watch(languageProvider);
     final primary = Theme.of(context).colorScheme.primary;
+    var photoPath = user.profile.photoPath.trim();
+    if (photoPath.isEmpty) {
+      final prefs = ref.watch(preferencesProvider).asData?.value ?? const [];
+      for (final pref in prefs) {
+        if (pref.key == 'profile.photoPath:${user.id}') {
+          photoPath = pref.value.trim();
+          break;
+        }
+      }
+    }
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         24,
@@ -1184,7 +1202,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: ProfileAvatar(avatar: user.profile.avatar, radius: 38)),
+          Center(
+            child: ProfileAvatar(
+              avatar: user.profile.avatar,
+              photoPath: photoPath,
+              radius: 38,
+            ),
+          ),
           const SizedBox(height: 16),
           Text(
             english ? 'Your online account' : 'حساب آنلاین تو',
@@ -1301,7 +1325,7 @@ class OnlineSetupNotice extends ConsumerWidget {
           const SizedBox(height: 12),
           Text(
             english
-                ? 'The developer needs to connect an Appwrite project to this build. Email sign-in and community spaces activate once configured; all offline personal tools remain available.'
+                ? 'The developer needs to connect the online API service to this build. Email sign-in and community spaces activate once configured; all offline personal tools remain available.'
                 : 'سازنده باید پروژهٔ سرویس آنلاین را به این نسخه متصل کند. ورود ایمیلی و ارتباط با دیگران بعد از این مرحله فعال می‌شود؛ ابزارهای شخصی آفلاین در دسترس‌اند.',
             textAlign: TextAlign.center,
             style: const TextStyle(height: 1.9),

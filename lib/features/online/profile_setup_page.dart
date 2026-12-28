@@ -46,6 +46,12 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
     return _initialProfile.remainingLockDays() > 0;
   }
 
+  /// Legacy accounts saved with '' or 'unspecified' gender can pick a real gender once
+  /// without being trapped by the 30-day lock.
+  bool get _legacyUnspecifiedGender =>
+      widget.editing &&
+      !const ['female', 'male'].contains(_initialProfile.gender);
+
   int get _remainingLockDays =>
       widget.editing ? _initialProfile.remainingLockDays() : 0;
 
@@ -193,11 +199,15 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
     final maskedName = maskProfanity(_name.text.trim());
     final maskedSubject = maskProfanity(rawSubject);
 
+    final genderChangedFromReal =
+        !_legacyUnspecifiedGender && _initialProfile.gender != gender;
+    final choseRealGender =
+        _legacyUnspecifiedGender && _initialProfile.gender != gender;
     final lockedChanged =
         !widget.editing ||
         _initialProfile.age != age ||
         _initialProfile.grade != grade ||
-        _initialProfile.gender != gender ||
+        genderChangedFromReal ||
         _initialProfile.subject.trim() != maskedSubject;
 
     if (widget.editing && lockedChanged && _lockedFieldsFrozen) {
@@ -209,7 +219,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
       return;
     }
 
-    final newLockTimestamp = lockedChanged
+    final newLockTimestamp = (lockedChanged || choseRealGender)
         ? DateTime.now()
         : _lockedUpdatedAt;
 
@@ -623,7 +633,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                             ? null
                             : (value) => setState(() {
                                 _grade = value;
-                                if (value == 'elementary') {
+                                if (value != null && gradeHasNoTrack(value)) {
                                   _subject.clear();
                                 }
                               }),
@@ -656,7 +666,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                             child: Text(english ? 'Male' : 'آقا / پسر'),
                           ),
                         ],
-                        onChanged: (_busy || frozen)
+                        onChanged: (_busy || (frozen && !_legacyUnspecifiedGender))
                             ? null
                             : (value) => setState(() => _gender = value),
                         validator: (value) => value == null

@@ -235,11 +235,14 @@ class _EvidenceBasedCycleTrackerState
     var flow = 'متوسط';
     final selectedSymptoms = <String>{};
     final notesCtrl = TextEditingController();
+    var notesText = '';
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx) => _DialogControllers(
+        controllers: [notesCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
           title: Text(widget.english ? 'Log cycle start' : 'ثبت چرخه جدید'),
           content: SingleChildScrollView(
             child: Column(
@@ -247,11 +250,17 @@ class _EvidenceBasedCycleTrackerState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'شروع: ${formatJalali(date)}',
+                  widget.english
+                      ? 'Start: ${formatJalali(date)}'
+                      : 'شروع: ${formatJalali(date)}',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 12),
-                Text('طول معمول چرخه: ${faDigits(cycleLen)} روز (نرمال: ۲۱ تا ۳۵)'),
+                Text(
+                  widget.english
+                      ? 'Typical cycle length: $cycleLen days (normal: 21–35)'
+                      : 'طول معمول چرخه: ${faDigits(cycleLen)} روز (نرمال: ۲۱ تا ۳۵)',
+                ),
                 Slider(
                   value: cycleLen.toDouble(),
                   min: 18,
@@ -259,7 +268,11 @@ class _EvidenceBasedCycleTrackerState
                   divisions: 27,
                   onChanged: (v) => setLocal(() => cycleLen = v.round()),
                 ),
-                Text('مدت خون‌ریزی: ${faDigits(periodLen)} روز (نرمال: ۲ تا ۷)'),
+                Text(
+                  widget.english
+                      ? 'Bleeding duration: $periodLen days (normal: 2–7)'
+                      : 'مدت خون‌ریزی: ${faDigits(periodLen)} روز (نرمال: ۲ تا ۷)',
+                ),
                 Slider(
                   value: periodLen.toDouble(),
                   min: 1,
@@ -267,7 +280,11 @@ class _EvidenceBasedCycleTrackerState
                   divisions: 9,
                   onChanged: (v) => setLocal(() => periodLen = v.round()),
                 ),
-                Text('شدت درد / گرفتگی: ${faDigits(painLevel)} از ۳'),
+                Text(
+                  widget.english
+                      ? 'Pain / cramp intensity: $painLevel of 3'
+                      : 'شدت درد / گرفتگی: ${faDigits(painLevel)} از ۳',
+                ),
                 Slider(
                   value: painLevel.toDouble(),
                   min: 0,
@@ -279,18 +296,32 @@ class _EvidenceBasedCycleTrackerState
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: ['کم', 'متوسط', 'زیاد']
+                  children: [
+                    ('کم', 'Light'),
+                    ('متوسط', 'Medium'),
+                    ('زیاد', 'Heavy'),
+                  ]
                       .map(
                         (f) => ChoiceChip(
-                          label: Text('شدت: $f'),
-                          selected: flow == f,
-                          onSelected: (_) => setLocal(() => flow = f),
+                          label: Text(
+                            widget.english
+                                ? 'Flow: ${f.$2}'
+                                : 'شدت: ${f.$1}',
+                          ),
+                          selected: flow == f.$1,
+                          onSelected: (_) => setLocal(() => flow = f.$1),
                         ),
                       )
                       .toList(),
                 ),
                 const SizedBox(height: 10),
-                const Text('علائم:', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                Text(
+                  widget.english ? 'Symptoms:' : 'علائم:',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
@@ -315,7 +346,11 @@ class _EvidenceBasedCycleTrackerState
                 TextField(
                   controller: notesCtrl,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'یادداشت شخصی (اختیاری)'),
+                  decoration: InputDecoration(
+                    labelText: widget.english
+                        ? 'Personal notes (optional)'
+                        : 'یادداشت شخصی (اختیاری)',
+                  ),
                 ),
               ],
             ),
@@ -323,22 +358,37 @@ class _EvidenceBasedCycleTrackerState
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('انصراف'),
+              child: Text(widget.english ? 'Cancel' : 'انصراف'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('ذخیره'),
+              onPressed: () {
+                notesText = notesCtrl.text.trim();
+                Navigator.of(ctx).pop(true);
+              },
+              child: Text(widget.english ? 'Save' : 'ذخیره'),
             ),
           ],
         ),
+        ),
       ),
     );
-    final notesText = notesCtrl.text.trim();
-    notesCtrl.dispose();
     if (saved != true || !mounted) return;
-    if (widget.rows.any((r) => DateTime.tryParse('${r['start']}') == date)) {
+    final duplicateDay = widget.rows.any((r) {
+      final existing = DateTime.tryParse('${r['start']}')?.toLocal();
+      return existing != null &&
+          existing.year == date.year &&
+          existing.month == date.month &&
+          existing.day == date.day;
+    });
+    if (duplicateDay) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('برای این روز قبلاً چرخه ثبت شده.')),
+        SnackBar(
+          content: Text(
+            widget.english
+                ? 'A cycle is already logged for this day.'
+                : 'برای این روز قبلاً چرخه ثبت شده.',
+          ),
+        ),
       );
       return;
     }
@@ -730,4 +780,26 @@ class _CycleRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CycleRingPainter oldDelegate) => true;
+}
+
+/// Keeps dialog controllers alive until the dialog route finishes its exit animation.
+class _DialogControllers extends StatefulWidget {
+  const _DialogControllers({required this.controllers, required this.child});
+  final List<TextEditingController> controllers;
+  final Widget child;
+  @override
+  State<_DialogControllers> createState() => _DialogControllersState();
+}
+
+class _DialogControllersState extends State<_DialogControllers> {
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

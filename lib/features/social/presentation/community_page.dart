@@ -392,7 +392,9 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                                           : AppColors.mutedOf(context),
                                     ),
                                     label: Text(
-                                      faDigits(post.likes),
+                                      english
+                                          ? '${post.likes}'
+                                          : faDigits(post.likes),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),

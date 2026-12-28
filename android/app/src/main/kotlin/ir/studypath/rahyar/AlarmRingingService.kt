@@ -55,7 +55,7 @@ class AlarmRingingService : Service() {
             JSONObject(record).optString("label").ifBlank { "بیدار شو!" }
         } catch (_: Exception) { "بیدار شو!" }
         val notification = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this))
-            .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(label)
+            .setSmallIcon(R.drawable.ic_stat_rahyar).setContentTitle(label)
             .setContentText(if (preview) "پیش‌نمایش تا ۳۰ ثانیه پخش می‌شود." else "برای خاموش کردن زنگ، چالش را در راهیار حل کن.")
             .setCategory(if (preview) Notification.CATEGORY_SERVICE else Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

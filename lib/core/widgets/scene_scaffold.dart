@@ -79,9 +79,13 @@ class _SceneScaffoldState extends ConsumerState<SceneScaffold>
 
     Widget content = widget.body;
     if (widget.maxWidth != null) {
+      final viewportW = MediaQuery.sizeOf(context).width;
+      final resolvedMaxWidth = widget.maxWidth == 720 && viewportW >= 960
+          ? 1120.0
+          : widget.maxWidth!;
       content = Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: widget.maxWidth!),
+          constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
           child: content,
         ),
       );

@@ -50,13 +50,14 @@ class TaskReminderReceiver : BroadcastReceiver() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("rahyar_tasks", "یادآوری کارها", NotificationManager.IMPORTANCE_HIGH))
-        val open = PendingIntent.getActivity(context, id.hashCode(), Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notifId = 800_000 + (id.hashCode() and 0xFFFF)
+        val open = PendingIntent.getActivity(context, notifId, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val bodyText = task.optString("body").ifBlank { "زمان انجام کار رسیده است" }
         val notice = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, "rahyar_tasks") else Notification.Builder(context))
-            .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(task.optString("title").ifBlank { "راهیار" })
+            .setSmallIcon(R.drawable.ic_stat_rahyar).setContentTitle(task.optString("title").ifBlank { "راهیار" })
             .setContentText(bodyText)
             .setAutoCancel(true).setContentIntent(open).setCategory(Notification.CATEGORY_REMINDER).build()
-        manager.notify(id.hashCode(), notice)
+        manager.notify(notifId, notice)
         TaskScheduler.cancel(context, id)
     }
 }

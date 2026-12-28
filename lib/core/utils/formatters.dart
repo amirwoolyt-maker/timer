@@ -34,8 +34,24 @@ String formatJalali(DateTime date, {bool withYear = true}) {
   return withYear ? '$result ${faDigits(jalali.year)}' : result;
 }
 
-String formatJalaliMonthYear(Jalali date) =>
-    '${jalaliMonths[date.month - 1]} ${faDigits(date.year)}';
+const jalaliMonthsEn = [
+  'Farvardin',
+  'Ordibehesht',
+  'Khordad',
+  'Tir',
+  'Mordad',
+  'Shahrivar',
+  'Mehr',
+  'Aban',
+  'Azar',
+  'Dey',
+  'Bahman',
+  'Esfand',
+];
+
+String formatJalaliMonthYear(Jalali date, {bool english = false}) => english
+    ? '${jalaliMonthsEn[date.month - 1]} ${date.year}'
+    : '${jalaliMonths[date.month - 1]} ${faDigits(date.year)}';
 
 String normalizePersianSearch(String value) => value
     .trim()

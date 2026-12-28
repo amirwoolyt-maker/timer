@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 class AppIconEntry {
   const AppIconEntry({
@@ -15,7 +16,7 @@ class AppIconEntry {
   final String labelEn;
 }
 
-/// Curated registry of 26 diverse Material icons for quests, habits,
+/// Curated registry of 52 diverse Material icons for quests, habits,
 /// weekly map slots, and projects.
 const List<AppIconEntry> kAppIconRegistry = [
   AppIconEntry(
@@ -375,7 +376,7 @@ Color resolveColorByHex(
   return fallback;
 }
 
-/// Interactive visual picker for selecting any of the 26 icons and 12 colors.
+/// Interactive visual picker for selecting any of the 52 icons and 12 colors.
 class IconColorPickerInline extends StatelessWidget {
   const IconColorPickerInline({
     required this.selectedIconKey,
@@ -492,7 +493,11 @@ class _ColorSwatchButton extends StatelessWidget {
               : null,
         ),
         child: selected
-            ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+            ? Icon(
+                Icons.check_rounded,
+                size: 16,
+                color: AppColors.onColor(color),
+              )
             : null,
       ),
     );

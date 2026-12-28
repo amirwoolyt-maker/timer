@@ -130,16 +130,16 @@ class _TasksPageState extends ConsumerState<TasksPage>
 
                   bool matchesFilter(Task task, String key) {
                     final due = task.dueAt;
-                    final isToday =
-                        due != null &&
-                        due.year == now.year &&
-                        due.month == now.month &&
-                        due.day == now.day;
+                    final tomorrow = midnight.add(const Duration(days: 1));
                     return switch (key) {
-                      'today' => isToday,
+                      'today' =>
+                        !task.completed &&
+                            due != null &&
+                            !due.isBefore(now) &&
+                            due.isBefore(tomorrow),
                       'upcoming' =>
                         !task.completed &&
-                            (due == null || !due.isBefore(midnight)),
+                            (due == null || !due.isBefore(tomorrow)),
                       'overdue' =>
                         !task.completed && due != null && due.isBefore(now),
                       'done' => task.completed,
@@ -171,7 +171,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         prefs: prefs,
                         english: english,
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       _DailyQuestBanner(
                         tasks: tasks,
                         sessions: sessions,
@@ -179,7 +179,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         english: english,
                         onTap: () => openFeaturePage(context, ref, 'quests'),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 7),
                       InkWell(
                         key: const Key('tasks-open-weekly-map'),
                         onTap: () => openFeaturePage(context, ref, 'weeklyMap'),
@@ -187,7 +187,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 13,
-                            vertical: 9,
+                            vertical: 8,
                           ),
                           decoration: BoxDecoration(
                             color: primary.withValues(alpha: .08),
@@ -216,9 +216,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                                 ),
                               ),
                               Icon(
-                                english
-                                    ? Icons.chevron_right_rounded
-                                    : Icons.chevron_left_rounded,
+                                Icons.chevron_right_rounded,
                                 size: 18,
                                 color: primary,
                               ),
@@ -226,7 +224,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           StatCard(
@@ -257,7 +255,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       TextField(
                         key: const Key('task-search'),
                         onChanged: (value) => setState(() => query = value),
@@ -438,17 +436,14 @@ class _TasksPageState extends ConsumerState<TasksPage>
         ),
         if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
             View.of(context).viewInsets.bottom == 0)
-          Positioned(
+          PositionedDirectional(
             bottom: MediaQuery.paddingOf(context).bottom + 14,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: GlowingActionCapsule(
-                key: const Key('add-task'),
-                onPressed: _saving ? null : _editTask,
-                icon: Icons.add_rounded,
-                label: _tr('کار جدید', 'New task'),
-              ),
+            end: 16,
+            child: GlowingActionCapsule(
+              key: const Key('add-task'),
+              onPressed: _saving ? null : _editTask,
+              icon: Icons.add_rounded,
+              label: _tr('کار جدید', 'New task'),
             ),
           ),
       ],
@@ -674,6 +669,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
     var selectedTags = <String>[];
     String? projectId;
     String? existingNextTaskId;
+    String? existingParentTaskId;
     DateTime? due = task?.dueAt;
     if (task != null) {
       final cfg = parseTaskConfig(prefs, task.id);
@@ -687,6 +683,8 @@ class _TasksPageState extends ConsumerState<TasksPage>
             final data = jsonDecode(pref.value) as Map<String, dynamic>;
             final rawNext = (data['nextTaskId'] as String? ?? '').trim();
             if (rawNext.isNotEmpty) existingNextTaskId = rawNext;
+            final rawParent = (data['parentTaskId'] as String? ?? '').trim();
+            if (rawParent.isNotEmpty) existingParentTaskId = rawParent;
           } catch (_) {}
           break;
         }
@@ -1210,6 +1208,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
             'repeat': repeat,
             'tags': tagsValue,
             'projectId': ?projectId,
+            'parentTaskId': ?existingParentTaskId,
             if (repeat != 'none') 'nextTaskId': ?existingNextTaskId,
           }),
         );
@@ -1645,6 +1644,8 @@ class _Greeting extends ConsumerWidget {
       completedTasks: completed,
       totalStudyMinutes: minutes,
       completedHabits: countCompletedHabits(prefs),
+      completedQuestsXp:
+          _parseCustomQuestsXp(prefs) + countCompletedProjectMilestonesXp(prefs),
       currentPet: loadPetFromPreferences(prefs),
     );
     final progress = snapshot.levelProgress;
@@ -1652,7 +1653,7 @@ class _Greeting extends ConsumerWidget {
     final xp = snapshot.totalXp;
     final level = snapshot.level;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: AlignmentDirectional.topStart,

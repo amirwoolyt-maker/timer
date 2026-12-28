@@ -5,7 +5,10 @@ export function parseProfileJson(raw: string): UserProfile {
   try {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as UserProfile;
+      const profile = { ...(parsed as UserProfile) };
+      // Never expose legacy device-local photoPath stored in D1 profile_json.
+      delete profile.photoPath;
+      return profile;
     }
   } catch {
     // Ignore malformed profile JSON

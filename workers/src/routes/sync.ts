@@ -183,6 +183,7 @@ export async function handlePostSync(
   const serverNowIso = new Date(serverNowMs).toISOString();
   const maxAllowedMs = serverNowMs + MAX_FUTURE_SKEW_MS;
 
+  const utf8Encoder = new TextEncoder();
   const validated: IncomingSyncItem[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     const raw = rawItems[i];
@@ -224,7 +225,8 @@ export async function handlePostSync(
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return errorResponse(400, `payload must be an object at index ${i}`, env);
     }
-    if (JSON.stringify(payload).length > MAX_PAYLOAD_JSON_BYTES) {
+    const payloadJson = JSON.stringify(payload);
+    if (utf8Encoder.encode(payloadJson).byteLength > MAX_PAYLOAD_JSON_BYTES) {
       return errorResponse(400, `payload too large at index ${i}`, env);
     }
 

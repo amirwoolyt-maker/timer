@@ -632,18 +632,18 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
         DailySchedule.formatDateIso(today);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
       children: [
         // Hero header backed by active Flow/AI scene artwork
         PlannerArtBackdrop(
           key: const Key('weekly-map-hero'),
           scene: activeScene,
           accent: primary,
-          borderRadius: BorderRadius.circular(22),
-          imageOpacity: 0.34,
+          borderRadius: BorderRadius.circular(20),
+          imageOpacity: 0.30,
           cacheWidth: 640,
           hero: true,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -701,11 +701,7 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                     onPressed: () => _viewMode == PlannerViewMode.weekly
                         ? _shiftWeek(-1)
                         : _shiftDay(-1),
-                    icon: Icon(
-                      english
-                          ? Icons.chevron_left_rounded
-                          : Icons.chevron_right_rounded,
-                    ),
+                    icon: const Icon(Icons.chevron_left_rounded),
                   ),
                   IconButton(
                     key: const Key('planner-next-btn'),
@@ -716,15 +712,11 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                     onPressed: () => _viewMode == PlannerViewMode.weekly
                         ? _shiftWeek(1)
                         : _shiftDay(1),
-                    icon: Icon(
-                      english
-                          ? Icons.chevron_right_rounded
-                          : Icons.chevron_left_rounded,
-                    ),
+                    icon: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               // Daily / Weekly segmented view switch + Today pill
               Wrap(
                 spacing: 8,
@@ -782,7 +774,7 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                     ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               // Summary badges
               Wrap(
                 spacing: 6,
@@ -810,11 +802,11 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                     ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 7),
               // Primary actions toolbar (wraps gracefully on 320px screens)
               Wrap(
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: 6,
                 children: [
                   FilledButton.icon(
                     key: const Key('add-weekly-slot'),
@@ -853,14 +845,14 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                       english: english,
                     ),
                     icon: const Icon(Icons.more_time_rounded, size: 17),
-                    label: Text(english ? 'Add hour' : 'بازه ساعتی'),
+                    label: Text(english ? 'Add hours' : 'افزودن ساعت'),
                   ),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
 
         // 7-day Jalali horizontal switcher strip for rapid day jumping
         _JalaliDayStrip(
@@ -873,7 +865,7 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
             _selectedDate = weekDays[idx];
           }),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
 
         // Main dynamic Konkoor planning table widget
         KonkoorScheduleTable(
@@ -1036,11 +1028,22 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
   }) {
     if (remainingBlocks.isEmpty) return false;
     final remainingIds = remainingBlocks.map((b) => b.id).toSet();
-    final trackedForDay = legacySlots
-        .where((s) => remainingIds.contains(s.id) && s.dayIndex == dayIndex)
-        .toList();
-    if (trackedForDay.isEmpty) return fallbackRepeatWeekly;
-    return trackedForDay.any((s) => s.repeatWeekly);
+    final trackedIdsForDay = legacySlots
+        .where((s) => s.dayIndex == dayIndex)
+        .map((s) => s.id)
+        .toSet();
+    final anyTrackedRepeating = legacySlots.any(
+      (s) =>
+          remainingIds.contains(s.id) &&
+          s.dayIndex == dayIndex &&
+          s.repeatWeekly,
+    );
+    if (anyTrackedRepeating) return true;
+    final hasHiveOnlyBlock = remainingIds.any(
+      (id) => !trackedIdsForDay.contains(id),
+    );
+    if (hasHiveOnlyBlock) return fallbackRepeatWeekly;
+    return false;
   }
 
   List<ScheduleColumn> _mergeReorderedColumns(
@@ -1338,15 +1341,12 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
           targetBlocks.add(nextBlock);
         }
 
-        final otherTargetIds = targetBlocks
-            .map((b) => b.id)
-            .where((id) => id != blockId)
-            .toSet();
-        final anyOtherRepeating = legacySlots.any(
-          (s) =>
-              otherTargetIds.contains(s.id) &&
-              s.dayIndex == result.dayIndex &&
-              s.repeatWeekly,
+        final otherBlocks = targetBlocks.where((b) => b.id != blockId).toList();
+        final anyOtherRepeating = _computeDayRepeatWeekly(
+          remainingBlocks: otherBlocks,
+          legacySlots: legacySlots,
+          dayIndex: result.dayIndex,
+          fallbackRepeatWeekly: freshTarget.repeatWeekly,
         );
         final nextRepeatWeekly = existing == null
             ? (result.repeatWeekly || freshTarget.repeatWeekly)
@@ -1907,6 +1907,26 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
         legacyExceptions: legacyExceptions,
       );
     }
+    if (mounted && !removeBlocks && activeRepo != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              english
+                  ? 'Removed ${formatTimeRangeLabel(interval, english: true)}.'
+                  : 'بازه ${formatTimeRangeLabel(interval, english: false)} حذف شد.',
+            ),
+            action: SnackBarAction(
+              label: english ? 'Undo' : 'واگرد',
+              onPressed: () {
+                unawaited(activeRepo.addTimeInterval(interval));
+              },
+            ),
+          ),
+        );
+    }
   }
 
   Future<void> _handleResetIntervals({
@@ -1995,14 +2015,25 @@ class _DayStripChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final baseSurface =
+        theme.bottomSheetTheme.backgroundColor ?? theme.colorScheme.surface;
     final j = Jalali.fromDateTime(day.date);
     final isFriday = day.dayIndex == 6;
     final accent = day.hasDayException
         ? red
         : isFriday
-        ? const Color(0xFF10B981)
+        ? (dark ? const Color(0xFF34D399) : const Color(0xFF047857))
         : primary;
     final blockCount = day.schedule.blocks.length;
+    final pillFill = selected
+        ? Color.alphaBlend(
+            accent.withValues(alpha: dark ? 0.30 : 0.16),
+            baseSurface,
+          )
+        : baseSurface.withValues(alpha: dark ? 0.92 : 0.94);
+    final selectedText = dark ? Colors.white : theme.colorScheme.onSurface;
 
     return InkWell(
       key: Key('day-strip-${day.dayIndex}'),
@@ -2011,19 +2042,17 @@ class _DayStripChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         constraints: const BoxConstraints(minWidth: 56),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: selected
-              ? accent.withValues(alpha: 0.22)
-              : Theme.of(context).colorScheme.surface,
+          color: pillFill,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected
                 ? accent
                 : day.isToday
-                ? primary.withValues(alpha: 0.55)
-                : Theme.of(context).dividerColor,
-            width: selected ? 1.6 : 1,
+                ? primary.withValues(alpha: 0.72)
+                : theme.dividerColor,
+            width: selected ? 1.8 : 1,
           ),
         ),
         child: Column(
@@ -2038,16 +2067,20 @@ class _DayStripChip extends StatelessWidget {
                 fontWeight: selected || day.isToday
                     ? FontWeight.w800
                     : FontWeight.w600,
-                color: selected || isFriday ? accent : muted,
+                color: selected
+                    ? selectedText
+                    : isFriday
+                    ? accent
+                    : muted,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 1),
             Text(
               english ? '${j.day}' : faDigits(j.day),
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w800,
-                color: selected ? accent : null,
+                color: selected ? selectedText : theme.colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 3),

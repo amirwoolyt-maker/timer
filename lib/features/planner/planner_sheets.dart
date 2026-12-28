@@ -212,7 +212,9 @@ Future<BlockSheetResult?> showPlannerBlockEditor(
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.92,
               ),
               child: Material(
-                color: Theme.of(ctx).colorScheme.surface,
+                color:
+                    Theme.of(ctx).bottomSheetTheme.backgroundColor ??
+                    Theme.of(ctx).colorScheme.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(26),
                 ),
@@ -808,7 +810,9 @@ Future<ColumnSheetResult?> showScheduleColumnEditor(
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
               ),
               child: Material(
-                color: Theme.of(ctx).colorScheme.surface,
+                color:
+                    Theme.of(ctx).bottomSheetTheme.backgroundColor ??
+                    Theme.of(ctx).colorScheme.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(26),
                 ),
@@ -1027,10 +1031,12 @@ Future<ColumnSheetResult?> showScheduleColumnEditor(
                                           child:
                                               colorHex.toUpperCase() ==
                                                   hex.toUpperCase()
-                                              ? const Icon(
+                                              ? Icon(
                                                   Icons.check_rounded,
                                                   size: 16,
-                                                  color: Colors.white,
+                                                  color: AppColors.onColor(
+                                                    resolveColorByHex(hex),
+                                                  ),
                                                 )
                                               : null,
                                         ),
@@ -1175,7 +1181,7 @@ Future<RemoveColumnChoice> showRemoveColumnConfirmDialog(
           ),
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.redOf(ctx),
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.onColor(AppColors.redOf(ctx)),
           ),
           child: Text(
             blockCount > 0
@@ -1353,7 +1359,7 @@ Future<RemoveIntervalChoice> showRemoveIntervalConfirmDialog(
               Navigator.pop(ctx, RemoveIntervalChoice.removeBlocks),
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.redOf(ctx),
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.onColor(AppColors.redOf(ctx)),
           ),
           child: Text(english ? 'Delete all' : 'حذف بازه و برنامه‌ها'),
         ),

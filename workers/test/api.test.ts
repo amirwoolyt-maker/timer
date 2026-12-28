@@ -1188,4 +1188,144 @@ describe('Worker HTTP integration tests', () => {
     const clampedMs = Date.parse(page3.body.items[0].updatedAt);
     expect(clampedMs).toBeLessThan(Date.now() + 60_000);
   });
+
+  it('validates /sync payload UTF-8 bytes, strips photoPath, handles gradeHasNoTrack, and unlocks legacy unspecified gender', async () => {
+    const { env } = createEnv();
+    const user = await signInUser(env, 'round1.worker@example.com');
+    const ts = '2026-12-27T10:00:00.000Z';
+
+    // 20,000 Persian chars are 20,000 UTF-16 code units (< 32,768) but 40,000 UTF-8 bytes (> 32,768)
+    const bigPersian = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'notes',
+            entityId: 'n-big',
+            payload: { body: 'س'.repeat(20_000) },
+            updatedAt: ts,
+          },
+        ],
+      }),
+    });
+    expect(bigPersian.status).toBe(400);
+    expect(String(bigPersian.body.error)).toContain('too large');
+
+    // Within UTF-8 limit succeeds
+    const okUtf8 = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            entityType: 'notes',
+            entityId: 'n-ok',
+            payload: { body: 'س'.repeat(10_000) },
+            updatedAt: ts,
+          },
+        ],
+      }),
+    });
+    expect(okUtf8.status).toBe(200);
+
+    // Strips device-local photoPath from incoming patch and legacy existing profile
+    const t0 = new Date('2026-12-01T00:00:00.000Z');
+    const stripped = validateAndMergeProfile({
+      existingProfile: {
+        name: 'سارا',
+        age: 17,
+        grade: '12',
+        gender: 'unspecified',
+        track: 'علوم تجربی',
+        photoPath: '/data/user/0/old/avatar.png',
+        lockedFieldsUpdatedAt: t0.toISOString(),
+      },
+      existingName: 'سارا',
+      patch: {
+        photoPath: '/data/user/0/new/avatar.png',
+        bio: 'آماده کنکور',
+      },
+      now: new Date('2026-12-03T00:00:00.000Z'),
+    });
+    expect(stripped.ok).toBe(true);
+    if (!stripped.ok) return;
+    expect(stripped.profile.photoPath).toBeUndefined();
+
+    // Legacy photoPath already persisted in D1 must not leak via GET /auth/me
+    await env.DB.prepare('UPDATE users SET profile_json = ? WHERE id = ?')
+      .bind(
+        JSON.stringify({
+          name: 'Legacy',
+          age: 17,
+          grade: '12',
+          gender: 'female',
+          avatar: 'fox',
+          track: 'ریاضی و فیزیک',
+          photoPath: '/data/user/0/legacy/avatar.png',
+        }),
+        user.user.id,
+      )
+      .run();
+    const meRes = await req(env, '/auth/me', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    expect(meRes.status).toBe(200);
+    expect((meRes.body.user as { profile: Record<string, unknown> }).profile.photoPath).toBeUndefined();
+
+    // Legacy 'unspecified' gender can be set to a real gender even inside 30-day lock window
+    const t2 = new Date('2026-12-03T00:00:00.000Z');
+    const unlockGender = validateAndMergeProfile({
+      existingProfile: stripped.profile,
+      existingName: stripped.name,
+      patch: { gender: 'female' },
+      now: t2,
+    });
+    expect(unlockGender.ok).toBe(true);
+    if (!unlockGender.ok) return;
+    expect(unlockGender.profile.gender).toBe('female');
+    expect(unlockGender.profile.lockedFieldsUpdatedAt).toBe(t2.toISOString());
+
+    // Once real gender is chosen, changing it again within 30 days is blocked
+    const relockedGender = validateAndMergeProfile({
+      existingProfile: unlockGender.profile,
+      existingName: unlockGender.name,
+      patch: { gender: 'male' },
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    expect(relockedGender.ok).toBe(false);
+    if (!relockedGender.ok) {
+      expect(relockedGender.status).toBe(403);
+    }
+
+    // Elementary grade clears track/subject and ignores track patch without triggering lock
+    const elemProfile = validateAndMergeProfile({
+      existingProfile: {},
+      existingName: 'امیر',
+      patch: { age: 10, grade: 'elementary', gender: 'male', track: 'ریاضی' },
+      now: t0,
+    });
+    expect(elemProfile.ok).toBe(true);
+    if (!elemProfile.ok) return;
+    expect(elemProfile.profile.track).toBe('');
+    expect(elemProfile.profile.subject).toBe('');
+
+    const elemTrackIgnore = validateAndMergeProfile({
+      existingProfile: elemProfile.profile,
+      existingName: elemProfile.name,
+      patch: { subject: 'تجربی' },
+      now: t2,
+    });
+    expect(elemTrackIgnore.ok).toBe(true);
+    if (!elemTrackIgnore.ok) return;
+    expect(elemTrackIgnore.profile.track).toBe('');
+    expect(elemTrackIgnore.profile.subject).toBe('');
+  });
 });

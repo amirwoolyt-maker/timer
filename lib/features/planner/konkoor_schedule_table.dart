@@ -482,7 +482,7 @@ class _ColumnPopupMenu extends StatelessWidget {
       key: menuKey,
       tooltip: english ? 'Column actions' : 'تنظیمات ستون',
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
       iconSize: 16,
       icon: const Icon(Icons.more_vert_rounded, size: 16),
       onSelected: (value) {
@@ -515,12 +515,7 @@ class _ColumnPopupMenu extends StatelessWidget {
             value: 'prev',
             child: Row(
               children: [
-                Icon(
-                  english
-                      ? Icons.arrow_back_rounded
-                      : Icons.arrow_forward_rounded,
-                  size: 16,
-                ),
+                const Icon(Icons.arrow_back_rounded, size: 16),
                 const SizedBox(width: 8),
                 Text(english ? 'Move earlier' : 'انتقال به قبل'),
               ],
@@ -531,12 +526,7 @@ class _ColumnPopupMenu extends StatelessWidget {
             value: 'next',
             child: Row(
               children: [
-                Icon(
-                  english
-                      ? Icons.arrow_forward_rounded
-                      : Icons.arrow_back_rounded,
-                  size: 16,
-                ),
+                const Icon(Icons.arrow_forward_rounded, size: 16),
                 const SizedBox(width: 8),
                 Text(english ? 'Move later' : 'انتقال به بعد'),
               ],
@@ -708,12 +698,29 @@ class _TimeIntervalBar extends StatelessWidget {
                               key: Key('remove-interval-${range.id}'),
                               onTap: () => onRemoveInterval(range),
                               borderRadius: BorderRadius.circular(999),
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.remove_circle_outline_rounded,
-                                  size: 14,
-                                  color: muted,
+                              child: Tooltip(
+                                message: english
+                                    ? 'Remove interval'
+                                    : 'حذف بازه',
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsetsDirectional.fromSTEB(
+                                          4,
+                                          6,
+                                          6,
+                                          6,
+                                        ),
+                                    child: Icon(
+                                      Icons.remove_circle_outline_rounded,
+                                      size: 15,
+                                      color: muted,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -929,9 +936,7 @@ class _WeeklyDayCard extends StatelessWidget {
                             ),
                           ),
                         Icon(
-                          english
-                              ? Icons.chevron_right_rounded
-                              : Icons.chevron_left_rounded,
+                          Icons.chevron_right_rounded,
                           size: 16,
                           color: muted,
                         ),
@@ -949,7 +954,7 @@ class _WeeklyDayCard extends StatelessWidget {
                 onPressed: onToggleDayException,
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                 icon: Icon(
                   day.hasDayException
                       ? Icons.event_busy_rounded
@@ -964,7 +969,7 @@ class _WeeklyDayCard extends StatelessWidget {
                 onPressed: onAddBlock,
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                 icon: Icon(
                   Icons.add_circle_outline_rounded,
                   size: 19,

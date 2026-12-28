@@ -503,6 +503,7 @@ class CloudflareBackend implements OnlineBackend {
       if (_db != null) {
         try {
           await _db.savePreference('account.active', '');
+          await clearUnscopedProfileCache(_db);
         } catch (_) {
           /* Best-effort cache cleanup. */
         }

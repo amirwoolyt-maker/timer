@@ -168,23 +168,23 @@ class PlannerArtBackdrop extends StatelessWidget {
         : (imageOpacity * 1.55).clamp(0.0, 0.72);
     final scrimStart = hero
         ? (dark
-              ? surface.withValues(alpha: 0.52)
-              : surface.withValues(alpha: 0.62))
-        : surface.withValues(alpha: dark ? 0.58 : 0.68);
+              ? surface.withValues(alpha: 0.66)
+              : surface.withValues(alpha: 0.74))
+        : surface.withValues(alpha: dark ? 0.70 : 0.78);
     final scrimEnd = hero
         ? (dark
               ? Color.alphaBlend(
-                  accent.withValues(alpha: 0.30),
+                  accent.withValues(alpha: 0.24),
                   surface,
-                ).withValues(alpha: 0.44)
+                ).withValues(alpha: 0.58)
               : Color.alphaBlend(
-                  accent.withValues(alpha: 0.16),
+                  accent.withValues(alpha: 0.14),
                   surface,
-                ).withValues(alpha: 0.56))
+                ).withValues(alpha: 0.68))
         : Color.alphaBlend(
-            accent.withValues(alpha: dark ? 0.24 : 0.12),
+            accent.withValues(alpha: dark ? 0.20 : 0.10),
             surface,
-          ).withValues(alpha: dark ? 0.64 : 0.74);
+          ).withValues(alpha: dark ? 0.74 : 0.82);
 
     return Container(
       constraints: constraints,

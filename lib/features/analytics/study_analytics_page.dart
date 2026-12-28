@@ -169,7 +169,7 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
         return _ChartBucket(
           axisLabel: english ? 'W${i + 1}' : 'هـ ${faDigits(i + 1)}',
           captionLabel: english
-              ? 'Week ${i + 1} (${formatJalali(weekStart)} – ${formatJalali(weekEnd)})'
+              ? 'Week ${i + 1} (${formatJalali(weekStart, english: true)} – ${formatJalali(weekEnd, english: true)})'
               : 'هفته ${faDigits(i + 1)} (${formatJalali(weekStart)} تا ${formatJalali(weekEnd)})',
           minutes: mins,
           peerAvgMinutes: peerDailyMinutes * 7,
@@ -193,7 +193,7 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
       return _ChartBucket(
         axisLabel: english ? _weekDayShortEn[dayIdx] : _weekDayShortFa[dayIdx],
         captionLabel: english
-            ? formatJalali(day)
+            ? formatJalali(day, english: true)
             : '${_weekDayFullFa[dayIdx]} ${faDigits(jalali.day)} ${jalali.formatter.mN}',
         minutes: mins,
         peerAvgMinutes: peerDailyMinutes,
@@ -911,10 +911,17 @@ class _CurvedStudyChart extends StatelessWidget {
                     final pointX = slotCount == 1
                         ? chartLeft + chartW / 2
                         : chartLeft + chartW * (i / (slotCount - 1));
-                    final left = (pointX - slotW / 2)
+                    final isEdgeRight = slotCount > 1 && i == slotCount - 1;
+                    final effectiveSlotW = isEdgeRight
+                        ? math.min(
+                            slotW,
+                            math.max(24.0, (constraints.maxWidth - pointX) * 2),
+                          )
+                        : slotW;
+                    final left = (pointX - effectiveSlotW / 2)
                         .clamp(
                           0.0,
-                          math.max(0.0, constraints.maxWidth - slotW),
+                          math.max(0.0, constraints.maxWidth - effectiveSlotW),
                         )
                         .toDouble();
                     final selected = i == selectedIndex;
@@ -922,7 +929,7 @@ class _CurvedStudyChart extends StatelessWidget {
                       left: left,
                       top: 0,
                       bottom: 0,
-                      width: slotW,
+                      width: effectiveSlotW,
                       child: Center(
                         child: InkWell(
                           key: ValueKey('chart-axis-label-$i'),
@@ -930,8 +937,8 @@ class _CurvedStudyChart extends StatelessWidget {
                           onTap: () => onSelect(i),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 160),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isEdgeRight ? 4 : 6,
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(

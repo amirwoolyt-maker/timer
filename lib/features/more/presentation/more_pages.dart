@@ -199,9 +199,13 @@ class MoreGrid extends ConsumerWidget {
             SectionTitle(english ? group.en : group.fa),
             LayoutBuilder(
               builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 900
-                    ? 4
-                    : (constraints.maxWidth >= 600 ? 3 : 2);
+                final count = group.indices.length;
+                final maxCols = constraints.maxWidth >= 1100 && count == 5
+                    ? 5
+                    : (constraints.maxWidth >= 900
+                          ? 4
+                          : (constraints.maxWidth >= 600 ? 3 : 2));
+                final cols = count < maxCols ? count : maxCols;
                 final textExtra =
                     (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(
                       0.0,
@@ -502,7 +506,7 @@ class DashboardPage extends ConsumerWidget {
                                       ),
                                     MiniCapsuleBadge(
                                       label:
-                                          '${snapshot.pet.name} · ${snapshot.pet.stage.label(english: english)}',
+                                          '${snapshot.pet.displayName(english: english)} · ${snapshot.pet.stage.label(english: english)}',
                                       color: purple,
                                       icon: Icons.pets_rounded,
                                     ),
@@ -941,6 +945,8 @@ class QuestsAndHabitsPage extends ConsumerWidget {
         .fold<int>(0, (sum, q) => sum + q.xp);
     final purple = AppColors.purpleOf(context);
     final muted = AppColors.mutedOf(context);
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
 
     return PageFrame(
       child: Column(
@@ -951,14 +957,22 @@ class QuestsAndHabitsPage extends ConsumerWidget {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  purple.withValues(alpha: .16),
-                  Theme.of(context).colorScheme.primary.withValues(alpha: .10),
+                  Color.alphaBlend(
+                    purple.withValues(alpha: dark ? .24 : .14),
+                    scheme.surface,
+                  ),
+                  Color.alphaBlend(
+                    scheme.primary.withValues(alpha: dark ? .16 : .08),
+                    scheme.surface,
+                  ),
                 ],
                 begin: AlignmentDirectional.topStart,
                 end: AlignmentDirectional.bottomEnd,
               ),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: purple.withValues(alpha: .28)),
+              border: Border.all(
+                color: purple.withValues(alpha: dark ? .40 : .28),
+              ),
             ),
             child: Row(
               children: [
@@ -999,10 +1013,13 @@ class QuestsAndHabitsPage extends ConsumerWidget {
                     ],
                   ),
                 ),
-                MiniCapsuleBadge(
-                  label: english ? '+$earnedXp XP' : '+${faDigits(earnedXp)} XP',
-                  color: AppColors.amberOf(context),
-                  icon: Icons.bolt_rounded,
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: MiniCapsuleBadge(
+                    label: english ? '+$earnedXp XP' : '+${faDigits(earnedXp)} XP',
+                    color: AppColors.amberOf(context),
+                    icon: Icons.bolt_rounded,
+                  ),
                 ),
               ],
             ),
@@ -1015,6 +1032,13 @@ class QuestsAndHabitsPage extends ConsumerWidget {
             child: OutlinedButton.icon(
               key: const Key('add-custom-quest'),
               onPressed: () => _openCustomQuestSheet(context, ref, customRows),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: scheme.surface,
+                foregroundColor: scheme.primary,
+                side: BorderSide(
+                  color: scheme.primary.withValues(alpha: dark ? .55 : .42),
+                ),
+              ),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: Text(
                 english ? 'Create personal quest' : 'ساخت مأموریت شخصی',
@@ -1371,16 +1395,21 @@ class _CustomQuestCard extends StatelessWidget {
                   ],
                 ),
               ),
-              MiniCapsuleBadge(
-                label: quest.completed
-                    ? (english ? 'Done' : 'تکمیل شد')
-                    : '+${english ? quest.xp : faDigits(quest.xp)} XP',
-                color: quest.completed
-                    ? quest.color
-                    : AppColors.amberOf(context),
-                icon: quest.completed
-                    ? Icons.check_circle_rounded
-                    : Icons.bolt_rounded,
+              Directionality(
+                textDirection: quest.completed
+                    ? Directionality.of(context)
+                    : TextDirection.ltr,
+                child: MiniCapsuleBadge(
+                  label: quest.completed
+                      ? (english ? 'Done' : 'تکمیل شد')
+                      : '+${english ? quest.xp : faDigits(quest.xp)} XP',
+                  color: quest.completed
+                      ? quest.color
+                      : AppColors.amberOf(context),
+                  icon: quest.completed
+                      ? Icons.check_circle_rounded
+                      : Icons.bolt_rounded,
+                ),
               ),
               IconButton(
                 tooltip: english ? 'Edit' : 'ویرایش',
@@ -1497,16 +1526,21 @@ class _QuestCard extends StatelessWidget {
                   ],
                 ),
               ),
-              MiniCapsuleBadge(
-                label: quest.completed
-                    ? (english ? 'Done' : 'تکمیل شد')
-                    : '+${english ? quest.xp : faDigits(quest.xp)} XP',
-                color: quest.completed
-                    ? quest.color
-                    : AppColors.amberOf(context),
-                icon: quest.completed
-                    ? Icons.check_circle_rounded
-                    : Icons.bolt_rounded,
+              Directionality(
+                textDirection: quest.completed
+                    ? Directionality.of(context)
+                    : TextDirection.ltr,
+                child: MiniCapsuleBadge(
+                  label: quest.completed
+                      ? (english ? 'Done' : 'تکمیل شد')
+                      : '+${english ? quest.xp : faDigits(quest.xp)} XP',
+                  color: quest.completed
+                      ? quest.color
+                      : AppColors.amberOf(context),
+                  icon: quest.completed
+                      ? Icons.check_circle_rounded
+                      : Icons.bolt_rounded,
+                ),
               ),
             ],
           ),
@@ -1720,6 +1754,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                   itemCount: length + offset,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 7,
+                    mainAxisExtent: 46,
                   ),
                   itemBuilder: (context, index) {
                     if (index < offset) return const SizedBox.shrink();
@@ -1745,35 +1780,43 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                         hasHiveEx ||
                         weeklyExceptions.any((e) => e.date == dayIso);
                     return InkWell(
+                      borderRadius: BorderRadius.circular(999),
                       onTap: () => setState(() => selected = value),
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: active ? primary : null,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              english ? '$day' : faDigits(day),
-                              style: TextStyle(
-                                color: active
-                                    ? onPrimary
-                                    : Theme.of(context).colorScheme.onSurface,
-                              ),
-                            ),
-                            if (hasEx)
-                              Container(
-                                width: 5,
-                                height: 5,
-                                margin: const EdgeInsets.only(top: 1),
-                                decoration: BoxDecoration(
-                                  color: active ? onPrimary : red,
-                                  shape: BoxShape.circle,
+                      child: Center(
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: active ? primary : null,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                english ? '$day' : faDigits(day),
+                                style: TextStyle(
+                                  fontWeight: active
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: active
+                                      ? onPrimary
+                                      : Theme.of(context).colorScheme.onSurface,
                                 ),
                               ),
-                          ],
+                              if (hasEx)
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  margin: const EdgeInsets.only(top: 1),
+                                  decoration: BoxDecoration(
+                                    color: active ? onPrimary : red,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     );

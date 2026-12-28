@@ -76,6 +76,11 @@ class PetCompanion {
   final DateTime? lastFedAt;
   final DateTime? updatedAt;
 
+  /// Localized display name so the default Persian companion name renders in
+  /// Latin script when English UI mode is active, while keeping custom names.
+  String displayName({required bool english}) =>
+      (english && name == 'راهیارک') ? 'Rahyarak' : name;
+
   PetCompanion copyWith({
     String? id,
     String? name,

@@ -376,8 +376,6 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         ),
                       SectionTitle(
                         '${_tr('کارهای من', 'My tasks')} · ${_digits(filtered.length)}',
-                        action: _tr('افزودن', 'Add'),
-                        onTap: _editTask,
                       ),
                       if (filtered.isEmpty)
                         EmptyState(
@@ -1755,7 +1753,7 @@ class _Greeting extends ConsumerWidget {
                 child: Text(
                   english
                       ? 'Lv.$level · $percent%'
-                      : 'سطح ${faDigits(level)} · ${faDigits(percent)}٪',
+                      : 'سطح ${faDigits(level)} · \u2066${faDigits(percent)}٪\u2069',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

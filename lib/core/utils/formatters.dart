@@ -28,8 +28,16 @@ const jalaliMonths = [
   'اسفند',
 ];
 
-String formatJalali(DateTime date, {bool withYear = true}) {
+String formatJalali(
+  DateTime date, {
+  bool withYear = true,
+  bool english = false,
+}) {
   final jalali = Jalali.fromDateTime(date);
+  if (english) {
+    final result = '${jalali.day} ${jalaliMonthsEn[jalali.month - 1]}';
+    return withYear ? '$result ${jalali.year}' : result;
+  }
   final result = '${faDigits(jalali.day)} ${jalaliMonths[jalali.month - 1]}';
   return withYear ? '$result ${faDigits(jalali.year)}' : result;
 }

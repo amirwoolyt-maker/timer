@@ -10,9 +10,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive_ce.dart';
+import 'package:rahyar/core/gamification/xp_pet_service.dart';
 import 'package:rahyar/core/state/app_state.dart';
 import 'package:rahyar/core/theme/app_scenes.dart';
 import 'package:rahyar/core/theme/app_theme.dart';
+import 'package:rahyar/core/utils/formatters.dart';
 import 'package:rahyar/data/konkoor_db/konkoor_db.dart';
 import 'package:rahyar/data/local/app_database.dart';
 import 'package:rahyar/data/repositories/providers.dart';
@@ -968,6 +970,129 @@ void main() {
         find.textContaining('background monitoring is not enabled'),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.runAsync(db.close);
+    },
+  );
+
+  testWidgets(
+    'Emulator regression fixes: English Jalali caption, Rahyarak EN name, Quests contrast/LTR XP, compact landscape calendar, and rightmost chart label alignment',
+    (tester) async {
+      // 1. formatJalali(english: true) produces ASCII Latin date (no Persian digits/bidi scramble).
+      final dec29 = DateTime(2026, 12, 29);
+      expect(formatJalali(dec29, english: true), '8 Dey 1405');
+      expect(formatJalali(dec29, english: false), '۸ دی ۱۴۰۵');
+
+      // 2. PetCompanion default name localizes to English while preserving custom names.
+      const defaultPet = PetCompanion();
+      expect(defaultPet.displayName(english: true), 'Rahyarak');
+      expect(defaultPet.displayName(english: false), 'راهیارک');
+      const customPet = PetCompanion(name: 'ستاره');
+      expect(customPet.displayName(english: true), 'ستاره');
+
+      // 3. Rightmost chart axis label stays centered directly under its pointX (no 24px drift).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(scene: AppScene.cosmic, dark: true),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: buildStudyChartForTest(
+                  buckets: const [
+                    (axisLabel: 'We', captionLabel: 'We', minutes: 10, peerAvgMinutes: 20),
+                    (axisLabel: 'Th', captionLabel: 'Th', minutes: 20, peerAvgMinutes: 20),
+                    (axisLabel: 'Fr', captionLabel: 'Fr', minutes: 30, peerAvgMinutes: 20),
+                    (axisLabel: 'Sa', captionLabel: 'Sa', minutes: 40, peerAvgMinutes: 20),
+                    (axisLabel: 'Su', captionLabel: 'Su', minutes: 50, peerAvgMinutes: 20),
+                    (axisLabel: 'Mo', captionLabel: 'Mo', minutes: 60, peerAvgMinutes: 20),
+                    (axisLabel: 'Tu', captionLabel: 'Tu', minutes: 70, peerAvgMinutes: 20),
+                  ],
+                  selectedIndex: 6,
+                  lineColor: const Color(0xFF60A5FA),
+                  peerColor: const Color(0xFFF59E0B),
+                  english: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final chartBox = tester.getRect(find.byType(SizedBox).first);
+      final lastLabelCenter = tester.getCenter(
+        find.byKey(const ValueKey('chart-axis-label-6')),
+      );
+      // chartRight = 12.0 => pointX = chartBox.left + 400 - 12 = chartBox.right - 12.
+      expect(lastLabelCenter.dx, closeTo(chartBox.right - 12.0, 0.5));
+
+      // 4. QuestsAndHabitsPage opaque button/hero + LTR XP badges & JalaliCalendarPage compact landscape rows.
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            languageProvider.overrideWith((ref) => false),
+            appSceneProvider.overrideWith((ref) => AppScene.cosmic),
+            darkModeProvider.overrideWith((ref) => true),
+          ],
+          child: MaterialApp(
+            locale: const Locale('fa'),
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [Locale('fa'), Locale('en')],
+            theme: buildAppTheme(scene: AppScene.cosmic, dark: true),
+            home: const Scaffold(body: QuestsAndHabitsPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final addQuestBtn = tester.widget<OutlinedButton>(
+        find.byKey(const Key('add-custom-quest')),
+      );
+      final bg = addQuestBtn.style?.backgroundColor?.resolve(<WidgetState>{});
+      expect(bg, isNotNull);
+      expect(bg!.a, greaterThan(0.8));
+      final xpDir = tester.widget<Directionality>(
+        find.ancestor(
+          of: find.text('+۴۵ XP'),
+          matching: find.byType(Directionality),
+        ).first,
+      );
+      expect(xpDir.textDirection, TextDirection.ltr);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('calendar-en-scope'),
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            languageProvider.overrideWith((ref) => true),
+            appSceneProvider.overrideWith((ref) => AppScene.anime),
+            darkModeProvider.overrideWith((ref) => true),
+          ],
+          child: MaterialApp(
+            theme: buildAppTheme(scene: AppScene.anime, dark: true),
+            home: const Scaffold(body: JalaliCalendarPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final day1Rect = tester.getRect(find.text('1').first);
+      final day8Rect = tester.getRect(find.text('8').first);
+      // Compact 46px row height (was 216px square in 1600x900 landscape).
+      expect((day8Rect.top - day1Rect.top).abs(), lessThan(60.0));
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

@@ -117,6 +117,32 @@ export async function handlePublishLeaderboard(
     );
   }
 
+  const latestReset = await env.DB.prepare(
+    `SELECT created_at
+     FROM leaderboard_resets
+     WHERE board_id = ? AND user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 1`,
+  )
+    .bind(boardId, auth.user.id)
+    .first<{ created_at: string }>();
+
+  if (latestReset) {
+    const resetMs = Date.parse(latestReset.created_at);
+    if (!Number.isNaN(resetMs)) {
+      const elapsedHours = Math.max(0, (Date.now() - resetMs) / (60 * 60 * 1000));
+      const maxAllowedAfterReset = Math.max(1, Math.floor(elapsedHours) + 1);
+      if (hours > maxAllowedAfterReset) {
+        return errorResponse(
+          403,
+          'Score was recently reset; only newly earned hours may be published',
+          env,
+          { resetAt: latestReset.created_at, maxAllowedHours: maxAllowedAfterReset },
+        );
+      }
+    }
+  }
+
   const safeName = maskProfanity(auth.user.name) || 'همراه راهیار';
   const nowIso = new Date().toISOString();
 

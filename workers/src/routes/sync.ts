@@ -7,14 +7,22 @@ export const VALID_SYNC_ENTITY_TYPES = new Set([
   'notes',
   'projects',
   'study_sessions',
+  'alarms',
+  'books',
   'habits',
   'custom_quests',
   'weekly_slots',
   'weekly_exceptions',
   'gamification',
+  'task_configs',
+  'project_metas',
+  'note_metas',
 ]);
 
 const MAX_SYNC_BATCH = 200;
+const MAX_GET_LIMIT = 500;
+const DEFAULT_GET_LIMIT = 500;
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MAX_PAYLOAD_JSON_BYTES = 32_768;
 
 interface SyncItemRow {
@@ -66,6 +74,26 @@ export async function handleGetSync(
   const url = new URL(request.url);
   const sinceParam = url.searchParams.get('since');
   const entityTypeParam = url.searchParams.get('entityType');
+  const limitParam = url.searchParams.get('limit');
+  const offsetParam = url.searchParams.get('offset') ?? url.searchParams.get('cursor');
+
+  let limit = DEFAULT_GET_LIMIT;
+  if (limitParam !== null && limitParam.trim() !== '') {
+    const parsedLimit = Number.parseInt(limitParam, 10);
+    if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+      return errorResponse(400, 'Invalid limit parameter', env);
+    }
+    limit = Math.min(MAX_GET_LIMIT, parsedLimit);
+  }
+
+  let offset = 0;
+  if (offsetParam !== null && offsetParam.trim() !== '') {
+    const parsedOffset = Number.parseInt(offsetParam, 10);
+    if (!Number.isFinite(parsedOffset) || parsedOffset < 0 || !/^\d+$/.test(offsetParam.trim())) {
+      return errorResponse(400, 'Invalid offset parameter', env);
+    }
+    offset = parsedOffset;
+  }
 
   let sinceIso: string | null = null;
   if (sinceParam !== null && sinceParam.trim() !== '') {
@@ -96,14 +124,19 @@ export async function handleGetSync(
   const sql = `SELECT entity_type, entity_id, payload_json, updated_at, deleted_at
      FROM user_sync_items
      WHERE ${conditions.join(' AND ')}
-     ORDER BY updated_at ASC
-     LIMIT 2000`;
+     ORDER BY updated_at ASC, entity_type ASC, entity_id ASC
+     LIMIT ? OFFSET ?`;
 
   const result = await env.DB.prepare(sql)
-    .bind(...bindings)
+    .bind(...bindings, limit + 1, offset)
     .all<SyncItemRow>();
 
-  const items = (result.results ?? []).map((row) => ({
+  const rows = result.results ?? [];
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const nextOffset = hasMore ? offset + pageRows.length : null;
+
+  const items = pageRows.map((row) => ({
     entityType: row.entity_type,
     entityId: row.entity_id,
     payload: parsePayloadJson(row.payload_json),
@@ -115,6 +148,8 @@ export async function handleGetSync(
     {
       ok: true,
       items,
+      hasMore,
+      nextOffset,
       serverTime: new Date().toISOString(),
     },
     200,
@@ -144,6 +179,10 @@ export async function handlePostSync(
     return errorResponse(400, `items exceeds max batch size (${MAX_SYNC_BATCH})`, env);
   }
 
+  const serverNowMs = Date.now();
+  const serverNowIso = new Date(serverNowMs).toISOString();
+  const maxAllowedMs = serverNowMs + MAX_FUTURE_SKEW_MS;
+
   const validated: IncomingSyncItem[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     const raw = rawItems[i];
@@ -161,9 +200,13 @@ export async function handlePostSync(
       return errorResponse(400, `Invalid entityId at index ${i}`, env);
     }
 
-    const updatedAt = parseIsoTimestamp(obj.updatedAt);
+    let updatedAt = parseIsoTimestamp(obj.updatedAt);
     if (!updatedAt) {
       return errorResponse(400, `Invalid updatedAt at index ${i}`, env);
+    }
+    // Clamp absurd future timestamps so a skewed client clock cannot poison LWW.
+    if (Date.parse(updatedAt) > maxAllowedMs) {
+      updatedAt = serverNowIso;
     }
 
     let deletedAt: string | null = null;
@@ -171,6 +214,9 @@ export async function handlePostSync(
       deletedAt = parseIsoTimestamp(obj.deletedAt);
       if (!deletedAt) {
         return errorResponse(400, `Invalid deletedAt at index ${i}`, env);
+      }
+      if (Date.parse(deletedAt) > maxAllowedMs) {
+        deletedAt = serverNowIso;
       }
     }
 

@@ -97,12 +97,6 @@ export function validateEntryPayloadSync(params: {
         grade: String(scoreObj.grade ?? '').slice(0, 24),
         track: maskProfanity(String(scoreObj.track ?? '').slice(0, 60)),
       };
-      if (scoreObj.resetReason) {
-        sanitized.resetReason = String(scoreObj.resetReason).slice(0, 240);
-      }
-      if (scoreObj.resetAt) {
-        sanitized.resetAt = String(scoreObj.resetAt).slice(0, 40);
-      }
       return {
         body: JSON.stringify(sanitized),
         parentId: boardId,

@@ -576,22 +576,36 @@ class _TasksPageState extends ConsumerState<TasksPage>
         final refreshed = await (db.select(db.tasks)
               ..where((t) => t.id.equals(task.id) & t.deletedAt.isNull()))
             .getSingleOrNull();
-        if (refreshed != null) await _schedule(refreshed);
+        if (refreshed != null) {
+          try {
+            await _schedule(refreshed);
+          } catch (_) {
+            // Reminder scheduling failure must not undo task toggle or wedge lock.
+          }
+        }
       } else {
-        await PlatformServices.cancelTask(task.id);
+        try {
+          await PlatformServices.cancelTask(task.id);
+        } catch (_) {
+          // Best-effort native cancellation.
+        }
         if (createdNextId != null) {
           final next = await (db.select(db.tasks)
                 ..where(
                   (t) => t.id.equals(createdNextId!) & t.deletedAt.isNull(),
                 ))
               .getSingleOrNull();
-          if (next != null) await _schedule(next);
+          if (next != null) {
+            try {
+              await _schedule(next);
+            } catch (_) {
+              // Reminder scheduling failure must not undo task toggle or wedge lock.
+            }
+          }
         }
       }
     } catch (_) {
       _error();
-    } finally {
-      _togglingIds.remove(task.id);
     }
   }
 
@@ -686,7 +700,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
       return;
     }
     final form = GlobalKey<FormState>();
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -759,8 +773,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                               ),
                             ),
                             IconButton(
-                              onPressed: () =>
-                                  Navigator.pop(sheetContext, false),
+                              onPressed: () => Navigator.pop(sheetContext),
                               icon: const Icon(Icons.close_rounded),
                               tooltip: _tr('بستن', 'Close'),
                             ),
@@ -1119,8 +1132,7 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         child: Row(
                           children: [
                             TextButton(
-                              onPressed: () =>
-                                  Navigator.pop(sheetContext, false),
+                              onPressed: () => Navigator.pop(sheetContext),
                               child: Text(_tr('انصراف', 'Cancel')),
                             ),
                             const Spacer(),
@@ -1129,7 +1141,12 @@ class _TasksPageState extends ConsumerState<TasksPage>
                               onPressed: () {
                                 addTagFromInput();
                                 if (form.currentState!.validate()) {
-                                  Navigator.pop(sheetContext, true);
+                                  Navigator.pop(sheetContext, {
+                                    'title': title.text.trim(),
+                                    'detail': detail.text.trim(),
+                                    'category': categoryText.text.trim(),
+                                    'tags': selectedTags.join(', '),
+                                  });
                                 }
                               },
                               icon: const Icon(Icons.check_rounded, size: 18),
@@ -1147,11 +1164,11 @@ class _TasksPageState extends ConsumerState<TasksPage>
         ),
       ),
     );
-    final titleValue = title.text.trim(),
-        detailValue = detail.text.trim(),
-        categoryValue = categoryText.text.trim(),
-        tagsValue = selectedTags.join(', ');
-    if (saved != true || !mounted) return;
+    if (saved == null || !mounted) return;
+    final titleValue = saved['title'] ?? '',
+        detailValue = saved['detail'] ?? '',
+        categoryValue = saved['category'] ?? '',
+        tagsValue = saved['tags'] ?? '';
     setState(() => _saving = true);
     try {
       final id = task?.id ?? const Uuid().v4();

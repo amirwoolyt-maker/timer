@@ -405,7 +405,7 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
     final reasonCtrl = TextEditingController(
       text: english ? 'Day off / exception' : 'کلاس تعطیل است / استثنا',
     );
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(english ? 'Day exception' : 'ثبت استثنا برای این روز'),
@@ -418,20 +418,20 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx),
             child: Text(english ? 'Cancel' : 'لغو'),
           ),
           FilledButton(
             key: const Key('exception-save-btn'),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
             child: Text(english ? 'Save' : 'ثبت'),
           ),
         ],
       ),
     );
-    final reasonText = reasonCtrl.text.trim();
     reasonCtrl.dispose();
-    if (confirmed != true) return;
+    if (confirmed == null) return;
+    final reasonText = confirmed;
     await saveWeeklyExceptions(ref, [
       ...exceptions,
       WeeklyException(
@@ -483,7 +483,7 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
 
     final formKey = GlobalKey<FormState>();
 
-    final action = await showModalBottomSheet<String>(
+    final result = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -543,7 +543,8 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                           if (existing != null)
                             IconButton(
                               tooltip: english ? 'Delete' : 'حذف',
-                              onPressed: () => Navigator.pop(sheetCtx, 'delete'),
+                              onPressed: () =>
+                                  Navigator.pop(sheetCtx, {'action': 'delete'}),
                               icon: Icon(
                                 Icons.delete_outline_rounded,
                                 color: AppColors.redOf(ctx),
@@ -794,7 +795,14 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                           key: const Key('weekly-slot-save'),
                           onPressed: () {
                             if (!formKey.currentState!.validate()) return;
-                            Navigator.pop(sheetCtx, 'save');
+                            Navigator.pop(sheetCtx, {
+                              'action': 'save',
+                              'title': titleCtrl.text.trim(),
+                              'subtitle': subCtrl.text.trim(),
+                              'start': startCtrl.text.trim(),
+                              'end': endCtrl.text.trim(),
+                              'exReason': exReasonCtrl.text.trim(),
+                            });
                           },
                           child: Text(english ? 'Save' : 'ذخیره برنامه'),
                         ),
@@ -811,17 +819,15 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
       ),
     );
 
-    final cleanTitle = titleCtrl.text.trim();
-    final cleanSub = subCtrl.text.trim();
-    final cleanStart = startCtrl.text.trim().isEmpty
-        ? '08:00'
-        : startCtrl.text.trim();
-    final cleanEnd = endCtrl.text.trim().isEmpty
-        ? '10:00'
-        : endCtrl.text.trim();
-    final cleanExReason = exReasonCtrl.text.trim();
-
-    if (action == null) return;
+    if (result == null) return;
+    final action = result['action'];
+    final cleanTitle = result['title'] ?? '';
+    final cleanSub = result['subtitle'] ?? '';
+    final rawStart = result['start'] ?? '';
+    final cleanStart = rawStart.isEmpty ? '08:00' : rawStart;
+    final rawEnd = result['end'] ?? '';
+    final cleanEnd = rawEnd.isEmpty ? '10:00' : rawEnd;
+    final cleanExReason = result['exReason'] ?? '';
 
     if (action == 'delete' && existing != null) {
       await saveWeeklySlots(

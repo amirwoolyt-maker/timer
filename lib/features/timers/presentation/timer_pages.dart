@@ -1074,7 +1074,10 @@ class FocusModePage extends ConsumerWidget {
           ],
         ),
       );
-      if (leave == true) await ref.read(studyTimerProvider.notifier).pause();
+      if (leave == true) {
+        unawaited(ref.read(studyTimerProvider.notifier).pause());
+        if (context.mounted) Navigator.of(context).pop();
+      }
     },
     child: const StudyTimerPage(focusOnly: true),
   );

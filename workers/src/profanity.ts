@@ -13,6 +13,7 @@ const SAFE_WORDS = new Set([
   'کنکور', 'کلاس', 'کوشش', 'کوه', 'کودک', 'کسری', 'کسب', 'کسی',
   'کامپیوتر', 'شکر', 'شیر', 'سیر', 'دکتر', 'مهندس', 'پزشکی',
   'class', 'classic', 'pass', 'grass', 'glass', 'mass', 'analytics',
+  'skirt', 'kirk', 'shakir', 'zakir', 'bashir',
 ]);
 
 const CHAR_MAP: Record<string, string> = {

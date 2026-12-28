@@ -67,7 +67,8 @@ class AlarmRingingService : Service() {
             try {
                 val custom = prefs.getString("sound:$id", null)
                 val nextPlayer = LoopingAlarmPlayer(applicationContext) { message ->
-                    prefs.edit().putString("activeAlarmError", message).apply()
+                    if (message.isEmpty()) prefs.edit().remove("activeAlarmError").apply()
+                    else prefs.edit().putString("activeAlarmError", message).apply()
                 }
                 player = nextPlayer
                 val played = nextPlayer.start(

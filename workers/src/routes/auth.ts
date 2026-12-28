@@ -306,6 +306,14 @@ const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
 const RESET_TTL_SECONDS = 15 * 60;
 const RESET_MAX_ATTEMPTS = 5;
+const RESET_COOLDOWN_SECONDS = 60;
+const RESET_WINDOW_SECONDS = 15 * 60;
+const RESET_MAX_PER_WINDOW = 5;
+const LOGIN_RL_WINDOW_SECONDS = 15 * 60;
+const LOGIN_MAX_FAILURES = 10;
+const DUMMY_PASSWORD_SALT = '00112233445566778899aabbccddeeff';
+const DUMMY_PASSWORD_HASH =
+  '0000000000000000000000000000000000000000000000000000000000000000';
 
 async function issueSession(userId: string, env: Env): Promise<string> {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -360,21 +368,28 @@ export async function handleRegister(request: Request, env: Env): Promise<Respon
   const newId = crypto.randomUUID();
   const initialProfile = rawName ? JSON.stringify({ name: safeName }) : '{}';
 
-  await env.DB.prepare(
-    'INSERT INTO users (id, email, name, role, profile_json, created_at, updated_at, password_hash, password_salt, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
-  )
-    .bind(
-      newId,
-      email,
-      safeName,
-      'user',
-      initialProfile,
-      nowIso,
-      nowIso,
-      passwordHash,
-      salt,
+  try {
+    await env.DB.prepare(
+      'INSERT INTO users (id, email, name, role, profile_json, created_at, updated_at, password_hash, password_salt, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
     )
-    .run();
+      .bind(
+        newId,
+        email,
+        safeName,
+        'user',
+        initialProfile,
+        nowIso,
+        nowIso,
+        passwordHash,
+        salt,
+      )
+      .run();
+  } catch (err) {
+    if (String(err).toUpperCase().includes('UNIQUE')) {
+      return errorResponse(409, 'Email is already registered', env);
+    }
+    throw err;
+  }
 
   const user: UserRow = {
     id: newId,
@@ -408,20 +423,44 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
     return errorResponse(400, 'Invalid email or password', env);
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
+  const loginRlKey = `login_rl:${email}`;
+  const recentFailures = await env.DB.prepare(
+    'SELECT created_at FROM otp_challenges WHERE email = ? AND created_at > ? ORDER BY created_at DESC',
+  )
+    .bind(loginRlKey, nowSec - LOGIN_RL_WINDOW_SECONDS)
+    .all<{ created_at: number }>();
+
+  if ((recentFailures.results ?? []).length >= LOGIN_MAX_FAILURES) {
+    return errorResponse(429, 'Too many failed login attempts; try again later', env);
+  }
+
   const user = await env.DB.prepare(
     'SELECT id, email, name, role, profile_json, created_at, updated_at, password_hash, password_salt FROM users WHERE email = ? LIMIT 1',
   )
     .bind(email)
     .first<UserRow>();
 
-  if (!user || !user.password_hash || !user.password_salt) {
+  // Always run password verification work to avoid timing leaks on email existence.
+  const hasPassword = Boolean(user && user.password_hash && user.password_salt);
+  const valid = await verifyPassword(
+    password,
+    hasPassword ? user!.password_salt! : DUMMY_PASSWORD_SALT,
+    hasPassword ? user!.password_hash! : DUMMY_PASSWORD_HASH,
+  );
+  if (!user || !hasPassword || !valid) {
+    await env.DB.prepare(
+      'INSERT INTO otp_challenges (id, email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+    )
+      .bind(crypto.randomUUID(), loginRlKey, '', nowSec + LOGIN_RL_WINDOW_SECONDS, nowSec)
+      .run();
     return errorResponse(401, 'Invalid email or password', env);
   }
 
-  const valid = await verifyPassword(password, user.password_salt, user.password_hash);
-  if (!valid) {
-    return errorResponse(401, 'Invalid email or password', env);
-  }
+  // Clear login failure records on successful authentication.
+  await env.DB.prepare('DELETE FROM otp_challenges WHERE email = ?')
+    .bind(loginRlKey)
+    .run();
 
   const token = await issueSession(user.id, env);
   logEvent('auth_login', { emailDomain: email.split('@')[1] ?? '' });
@@ -443,11 +482,40 @@ export async function handleForgotPassword(
     return errorResponse(400, 'Invalid email address', env);
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
+  const resetRlKey = `reset_rl:${email}`;
+  const recentResets = await env.DB.prepare(
+    'SELECT created_at FROM otp_challenges WHERE email = ? AND created_at > ? ORDER BY created_at DESC',
+  )
+    .bind(resetRlKey, nowSec - RESET_WINDOW_SECONDS)
+    .all<{ created_at: number }>();
+
+  const resetRows = recentResets.results ?? [];
+  if (resetRows.length > 0 && nowSec - resetRows[0].created_at < RESET_COOLDOWN_SECONDS) {
+    return errorResponse(429, 'Please wait before requesting another reset code', env);
+  }
+  if (resetRows.length >= RESET_MAX_PER_WINDOW) {
+    return errorResponse(429, 'Too many reset requests; try again later', env);
+  }
+
+  const resetRlId = crypto.randomUUID();
+  await env.DB.prepare(
+    'INSERT INTO otp_challenges (id, email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+  )
+    .bind(resetRlId, resetRlKey, '', nowSec + RESET_WINDOW_SECONDS, nowSec)
+    .run();
+
   const user = await env.DB.prepare(
-    'SELECT id, email FROM users WHERE email = ? LIMIT 1',
+    'SELECT id, email, reset_code_hash, reset_expires_at, reset_attempts FROM users WHERE email = ? LIMIT 1',
   )
     .bind(email)
-    .first<{ id: string; email: string }>();
+    .first<{
+      id: string;
+      email: string;
+      reset_code_hash: string | null;
+      reset_expires_at: number | null;
+      reset_attempts: number | null;
+    }>();
 
   // Avoid leaking account existence when real email delivery is configured.
   if (!user) {
@@ -461,9 +529,21 @@ export async function handleForgotPassword(
     );
   }
 
+  // Do not reset reset_attempts if an active unexpired code exists inside cooldown.
+  if (
+    user.reset_code_hash &&
+    user.reset_expires_at &&
+    user.reset_expires_at > nowSec &&
+    user.reset_expires_at - RESET_TTL_SECONDS > nowSec - RESET_COOLDOWN_SECONDS
+  ) {
+    await env.DB.prepare('DELETE FROM otp_challenges WHERE id = ?')
+      .bind(resetRlId)
+      .run();
+    return errorResponse(429, 'Please wait before requesting another reset code', env);
+  }
+
   const code = generateOtpCode();
   const codeHash = await hashOtpCode(email, code, env);
-  const nowSec = Math.floor(Date.now() / 1000);
   const expiresAt = nowSec + RESET_TTL_SECONDS;
 
   await env.DB.prepare(
@@ -489,11 +569,23 @@ export async function handleForgotPassword(
       });
       if (!resendRes.ok) {
         logEvent('reset_resend_failed', { status: resendRes.status });
+        await env.DB.batch([
+          env.DB.prepare(
+            'UPDATE users SET reset_code_hash = NULL, reset_expires_at = NULL WHERE id = ? AND reset_code_hash = ?',
+          ).bind(user.id, codeHash),
+          env.DB.prepare('DELETE FROM otp_challenges WHERE id = ?').bind(resetRlId),
+        ]);
         return errorResponse(502, 'Failed to deliver reset email', env);
       }
       return jsonResponse({ ok: true, delivery: 'email' }, 200, env);
     } catch (err) {
       logEvent('reset_resend_error', { error: String(err) });
+      await env.DB.batch([
+        env.DB.prepare(
+          'UPDATE users SET reset_code_hash = NULL, reset_expires_at = NULL WHERE id = ? AND reset_code_hash = ?',
+        ).bind(user.id, codeHash),
+        env.DB.prepare('DELETE FROM otp_challenges WHERE id = ?').bind(resetRlId),
+      ]);
       return errorResponse(502, 'Email delivery service unavailable', env);
     }
   }
@@ -568,11 +660,14 @@ export async function handleResetPassword(
   const passwordHash = await hashPassword(newPassword, salt);
   const nowIso = new Date().toISOString();
 
-  await env.DB.prepare(
-    'UPDATE users SET password_hash = ?, password_salt = ?, reset_code_hash = NULL, reset_expires_at = NULL, reset_attempts = 0, updated_at = ? WHERE id = ?',
+  const updateRes = await env.DB.prepare(
+    'UPDATE users SET password_hash = ?, password_salt = ?, reset_code_hash = NULL, reset_expires_at = NULL, reset_attempts = 0, updated_at = ? WHERE id = ? AND reset_code_hash = ?',
   )
-    .bind(passwordHash, salt, nowIso, user.id)
+    .bind(passwordHash, salt, nowIso, user.id, user.reset_code_hash)
     .run();
+  if ((updateRes.meta?.changes ?? 0) === 0) {
+    return errorResponse(401, 'Invalid or expired reset code', env);
+  }
 
   // Invalidate previous sessions on password reset
   await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?')
@@ -580,5 +675,6 @@ export async function handleResetPassword(
     .run();
 
   const token = await issueSession(user.id, env);
-  return jsonResponse({ ok: true, token, user: toPublicUser(user) }, 200, env);
+  const updatedUser: UserRow = { ...user, updated_at: nowIso };
+  return jsonResponse({ ok: true, token, user: toPublicUser(updatedUser) }, 200, env);
 }

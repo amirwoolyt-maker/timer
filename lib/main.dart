@@ -71,6 +71,10 @@ class _SessionGateState extends ConsumerState<SessionGate>
       );
       _checkAlarm();
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(onlineBackendProvider) == null) return;
+      _triggerBackgroundSync(ref.read(cloudUserProvider).asData?.value);
+    });
   }
 
   Future<void> _checkAlarm() async {
@@ -185,9 +189,16 @@ class _SessionGateState extends ConsumerState<SessionGate>
     // A scheduled ringing alarm must remain dismissible even while signed out or offline.
     if (_ringing) return const Scaffold(body: SafeArea(child: AlarmsPage()));
     if (ref.watch(onlineBackendProvider) == null) return const AppShell();
+    ref.listen<AsyncValue<CloudUser?>>(cloudUserProvider, (_, next) {
+      final nextUser = next.asData?.value;
+      if (nextUser == null) {
+        _lastSyncedUserId = null;
+        return;
+      }
+      _triggerBackgroundSync(nextUser);
+    });
     final session = ref.watch(cloudUserProvider);
     final user = session.asData?.value;
-    _triggerBackgroundSync(user);
     // Keep observing authentication while using offline tools, so a subsequent
     // successful sign-in still requires its own complete account profile.
     if (_offlineTools && (user == null || user.isOffline)) {

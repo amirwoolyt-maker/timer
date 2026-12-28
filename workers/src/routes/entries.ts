@@ -1,4 +1,5 @@
 import { authenticateRequest } from '../authMiddleware';
+import { constantTimeEqual } from '../crypto';
 import { errorResponse, jsonResponse, readJsonBody } from '../http';
 import { maskProfanity } from '../profanity';
 import { EntryRow, Env, PublicEntry } from '../types';
@@ -8,6 +9,51 @@ import {
   validateEntryPayloadSync,
   ValidationError,
 } from '../validation';
+
+const RESTRICTED_LIST_COLLECTIONS = new Set(['reports', 'audit_logs']);
+
+const ALLOWED_META_KEYS: Record<string, ReadonlySet<string>> = {
+  posts: new Set(['tag', 'category', 'mood']),
+  comments: new Set(['replyTo']),
+  likes: new Set([]),
+  rooms: new Set(['subject', 'grade', 'capacity', 'isPrivate', 'topic']),
+  members: new Set(['role', 'status']),
+  messages: new Set(['replyTo', 'kind']),
+  scores: new Set(['boardId', 'avatar', 'grade', 'track']),
+  reports: new Set(['targetId', 'targetCollection', 'reason', 'status']),
+  audit_logs: new Set(['action', 'targetId', 'targetCollection', 'reason']),
+};
+
+function isAdminSecret(request: Request, env: Env): boolean {
+  const adminSecretHeader = request.headers.get('x-admin-secret') ?? '';
+  return (
+    Boolean(env.ADMIN_SECRET) &&
+    adminSecretHeader.length > 0 &&
+    constantTimeEqual(adminSecretHeader, env.ADMIN_SECRET!)
+  );
+}
+
+function sanitizeExtraMeta(
+  collection: string,
+  extraMeta: Record<string, unknown>,
+): Record<string, unknown> {
+  const allowed = ALLOWED_META_KEYS[collection];
+  if (!allowed || allowed.size === 0) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(extraMeta)) {
+    if (!allowed.has(key)) continue;
+    if (typeof value === 'string') {
+      out[key] = maskProfanity(value.slice(0, 300));
+    } else if (
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      value === null
+    ) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
 
 function toPublicEntry(row: EntryRow): PublicEntry {
   let meta: Record<string, unknown> = {};
@@ -41,6 +87,16 @@ export async function handleListEntries(
 ): Promise<Response> {
   if (!VALID_COLLECTIONS.has(collection)) {
     return errorResponse(400, 'Unknown collection', env);
+  }
+
+  const isRestricted = RESTRICTED_LIST_COLLECTIONS.has(collection);
+  const hasAdminSecret = isAdminSecret(request, env);
+  const auth = await authenticateRequest(request, env);
+  if (!auth && !(isRestricted && hasAdminSecret)) {
+    return errorResponse(401, 'Authentication required', env);
+  }
+  if (isRestricted && !hasAdminSecret && auth!.user.role !== 'admin') {
+    return errorResponse(403, 'Admin privileges required', env);
   }
 
   const url = new URL(request.url);
@@ -181,9 +237,10 @@ export async function handleCreateEntry(
   }
 
   const maskedName = maskProfanity(auth.user.name) || 'همراه راهیار';
+  const safeExtraMeta = sanitizeExtraMeta(collection, extraMeta);
 
   const metaObj: Record<string, unknown> = {
-    ...extraMeta,
+    ...safeExtraMeta,
     name: maskedName,
     parentId: validated.parentId,
   };

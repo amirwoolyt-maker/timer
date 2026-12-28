@@ -10,7 +10,7 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("alarmId") ?: return
         val record = AlarmScheduler.preferences(context).getString("alarm:$id", null) ?: return
-        AlarmScheduler.preferences(context).edit().putString("activeAlarm", id).apply()
+        AlarmScheduler.preferences(context).edit().putString("activeAlarm", id).commit()
         val service = Intent(context, AlarmRingingService::class.java).putExtra("alarmId", id)
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
         AlarmScheduler.schedule(context, JSONObject(record), forceNextDay = true)

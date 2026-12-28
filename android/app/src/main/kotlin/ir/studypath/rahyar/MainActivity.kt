@@ -60,8 +60,27 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) {
+            restoreFocusModeIfNeeded()
+        }
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun restoreFocusModeIfNeeded() {
+        try {
+            val prefs = AlarmScheduler.preferences(this)
+            if (!prefs.contains("previousFilter")) return
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (manager.isNotificationPolicyAccessGranted) {
+                manager.setInterruptionFilter(
+                    prefs.getInt("previousFilter", NotificationManager.INTERRUPTION_FILTER_ALL),
+                )
+            }
+            prefs.edit().remove("previousFilter").apply()
+        } catch (_: Exception) {
+            // Best-effort cleanup so focus mode does not leave DND stuck.
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -351,6 +370,8 @@ class MainActivity : FlutterActivity() {
         val pendingId = soundAlarmId
         soundResult = null
         soundAlarmId = null
+        // After process death, the in-memory MethodChannel.Result is lost; return safely.
+        if (pendingResult == null) return
         if (resultCode == Activity.RESULT_OK && uri != null && !pendingId.isNullOrBlank()) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             catch (_: Exception) { /* Some recorder apps return a temporary content URI. */ }
@@ -401,19 +422,19 @@ class MainActivity : FlutterActivity() {
                         .remove("activeAlarmError")
                         .commit()
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) pendingResult?.success(target.name)
+                        if (!isFinishing && !isDestroyed) pendingResult.success(target.name)
                     }
                 } catch (error: Exception) {
                     importedFile?.delete()
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            pendingResult?.error("SOUND_IMPORT", error.message ?: "Could not save selected audio", null)
+                            pendingResult.error("SOUND_IMPORT", error.message ?: "Could not save selected audio", null)
                         }
                     }
                 }
             }
         } else {
-            pendingResult?.success(null)
+            pendingResult.success(null)
         }
     }
 }

@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:drift/drift.dart' hide isNotNull;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -394,5 +394,305 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  test('CloudSyncService isolates accounts on switch without pushing previous account data', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    // Seed Account A's local data across tables and unscoped prefs
+    await db.into(db.tasks).insert(
+      TasksCompanion.insert(
+        id: 'a-task',
+        title: 'Account A Secret Task',
+        createdAt: DateTime.utc(2026, 12, 26, 10, 0),
+      ),
+    );
+    await db.into(db.alarms).insert(
+      AlarmsCompanion.insert(
+        id: 'a-alarm',
+        label: 'A Alarm',
+        hour: 6,
+        minute: 30,
+      ),
+    );
+    await db.into(db.books).insert(
+      BooksCompanion.insert(
+        id: 'a-book',
+        title: 'A Book',
+        grade: '12',
+      ),
+    );
+    await db.savePreference('tools.habits', '[{"id":"a-h1","title":"A Habit"}]');
+    await db.savePreference('taskConfig:a-task', '{"repeat":"daily"}');
+    await db.savePreference('project.meta:a-p1', '{"icon":"book"}');
+    await db.savePreference('note.meta:a-n1', '{"color":"blue"}');
+    await db.savePreference(CloudSyncService.lastAccountPrefKey, 'account-a');
+
+    final postCalls = <Map<String, dynamic>>[];
+    final backend = CloudflareBackend(
+      const OnlineConfig(cloudflareApiUrl: 'https://api.rahyar.test'),
+      db,
+      (method, uri, headers, body) async {
+        if (method == 'POST' && uri.path == '/sync') {
+          postCalls.add(jsonDecode(body!) as Map<String, dynamic>);
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({'ok': true, 'accepted': 0}),
+          );
+        }
+        if (method == 'GET' && uri.path == '/sync') {
+          // Account B has its own task in D1
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({
+              'ok': true,
+              'hasMore': false,
+              'nextOffset': null,
+              'serverTime': '2026-12-26T15:00:00.000Z',
+              'items': [
+                {
+                  'entityType': 'tasks',
+                  'entityId': 'b-task',
+                  'updatedAt': '2026-12-26T14:00:00.000Z',
+                  'deletedAt': null,
+                  'payload': {
+                    'id': 'b-task',
+                    'title': 'Account B Cloud Task',
+                    'completed': false,
+                    'createdAt': '2026-12-26T14:00:00.000Z',
+                  },
+                },
+              ],
+            }),
+          );
+        }
+        return const CloudflareHttpResponse(404, '{}');
+      },
+    );
+    addTearDown(backend.close);
+
+    final syncService = CloudSyncService(db: db, backend: backend);
+    final result = await syncService.syncNow(
+      const CloudUser(id: 'account-b', email: 'b@example.com', name: 'Bob'),
+    );
+
+    expect(result.accountSwitched, isTrue);
+    expect(result.pushed, 0);
+    expect(postCalls, isEmpty); // Account A data MUST NOT be pushed to Account B!
+    expect(result.pulled, 1);
+
+    final tasks = await db.select(db.tasks).get();
+    expect(tasks.map((t) => t.id), ['b-task']);
+    expect(await db.select(db.alarms).get(), isEmpty);
+    expect(await db.select(db.books).get(), isEmpty);
+
+    final prefs = await db.select(db.appPreferences).get();
+    final prefMap = {for (final p in prefs) p.key: p.value};
+    expect(prefMap['tools.habits'], isNull);
+    expect(prefMap['taskConfig:a-task'], isNull);
+    expect(prefMap['project.meta:a-p1'], isNull);
+    expect(prefMap['note.meta:a-n1'], isNull);
+    expect(prefMap[CloudSyncService.lastAccountPrefKey], 'account-b');
+  });
+
+  test('CloudSyncService bumps task updatedAt on local uncheck/edit and ignores stale cloud revert', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    await db.into(db.tasks).insert(
+      TasksCompanion.insert(
+        id: 't1',
+        title: 'Study Math',
+        completed: const Value(true),
+        completedAt: Value(DateTime.utc(2026, 12, 26, 10, 0)),
+        createdAt: DateTime.utc(2026, 12, 26, 8, 0),
+      ),
+    );
+
+    final pushedItems = <List<Map<String, dynamic>>>[];
+    var serveStaleCompletedTask = false;
+    final backend = CloudflareBackend(
+      const OnlineConfig(cloudflareApiUrl: 'https://api.rahyar.test'),
+      db,
+      (method, uri, headers, body) async {
+        if (method == 'POST' && uri.path == '/sync') {
+          final items = ((jsonDecode(body!) as Map<String, dynamic>)['items'] as List)
+              .cast<Map<String, dynamic>>();
+          pushedItems.add(items);
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({'ok': true, 'accepted': items.length}),
+          );
+        }
+        if (method == 'GET' && uri.path == '/sync') {
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({
+              'ok': true,
+              'hasMore': false,
+              'nextOffset': null,
+              'serverTime': '2026-12-26T12:00:00.000Z',
+              'items': serveStaleCompletedTask
+                  ? [
+                      {
+                        'entityType': 'tasks',
+                        'entityId': 't1',
+                        'updatedAt': '2026-12-26T10:00:00.000Z', // stale!
+                        'deletedAt': null,
+                        'payload': {
+                          'id': 't1',
+                          'title': 'Study Math',
+                          'completed': true,
+                          'completedAt': '2026-12-26T10:00:00.000Z',
+                          'createdAt': '2026-12-26T08:00:00.000Z',
+                        },
+                      },
+                    ]
+                  : [],
+            }),
+          );
+        }
+        return const CloudflareHttpResponse(404, '{}');
+      },
+    );
+    addTearDown(backend.close);
+
+    final syncService = CloudSyncService(db: db, backend: backend);
+    const user = CloudUser(id: 'u1', email: 'u1@example.com', name: 'Ali');
+
+    // Initial sync records completed task hash and timestamp
+    await syncService.syncNow(user);
+    final firstUpdatedAt = pushedItems.last.first['updatedAt'] as String;
+    expect(firstUpdatedAt, '2026-12-26T10:00:00.000Z');
+
+    // User unchecks the task locally (completedAt becomes null)
+    await (db.update(db.tasks)..where((t) => t.id.equals('t1'))).write(
+      const TasksCompanion(
+        completed: Value(false),
+        completedAt: Value(null),
+      ),
+    );
+    serveStaleCompletedTask = true;
+    await syncService.syncNow(user);
+
+    final secondItem = pushedItems.last.first;
+    expect(secondItem['payload']['completed'], isFalse);
+    expect(
+      DateTime.parse(secondItem['updatedAt'] as String)
+          .isAfter(DateTime.parse(firstUpdatedAt)),
+      isTrue,
+    );
+
+    // Local unchecked state must NOT be reverted by stale cloud task
+    final afterTask = await (db.select(db.tasks)..where((t) => t.id.equals('t1')))
+        .getSingle();
+    expect(afterTask.completed, isFalse);
+  });
+
+  test('CloudSyncService paginates GET /sync and syncs alarms, books, and metadata prefs', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final requestedOffsets = <String?>[];
+    final backend = CloudflareBackend(
+      const OnlineConfig(cloudflareApiUrl: 'https://api.rahyar.test'),
+      db,
+      (method, uri, headers, body) async {
+        if (method == 'POST' && uri.path == '/sync') {
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({'ok': true, 'accepted': 0}),
+          );
+        }
+        if (method == 'GET' && uri.path == '/sync') {
+          final offset = uri.queryParameters['offset'];
+          requestedOffsets.add(offset);
+          if (offset == null) {
+            return CloudflareHttpResponse(
+              200,
+              jsonEncode({
+                'ok': true,
+                'hasMore': true,
+                'nextOffset': 2,
+                'serverTime': '2026-12-26T12:00:00.000Z',
+                'items': [
+                  {
+                    'entityType': 'alarms',
+                    'entityId': 'al1',
+                    'updatedAt': '2026-12-26T10:00:00.000Z',
+                    'payload': {
+                      'id': 'al1',
+                      'label': 'Wake Up',
+                      'hour': 7,
+                      'minute': 15,
+                      'enabled': true,
+                    },
+                  },
+                  {
+                    'entityType': 'books',
+                    'entityId': 'bk1',
+                    'updatedAt': '2026-12-26T10:01:00.000Z',
+                    'payload': {
+                      'id': 'bk1',
+                      'title': 'Calculus',
+                      'grade': '12',
+                      'subject': 'Math',
+                    },
+                  },
+                ],
+              }),
+            );
+          }
+          return CloudflareHttpResponse(
+            200,
+            jsonEncode({
+              'ok': true,
+              'hasMore': false,
+              'nextOffset': null,
+              'serverTime': '2026-12-26T12:00:01.000Z',
+              'items': [
+                {
+                  'entityType': 'task_configs',
+                  'entityId': 'taskConfig:t1',
+                  'updatedAt': '2026-12-26T10:02:00.000Z',
+                  'payload': {'raw': '{"repeat":"weekly"}'},
+                },
+                {
+                  'entityType': 'project_metas',
+                  'entityId': 'project.meta:p1',
+                  'updatedAt': '2026-12-26T10:03:00.000Z',
+                  'payload': {'raw': '{"priority":"high"}'},
+                },
+                {
+                  'entityType': 'note_metas',
+                  'entityId': 'note.meta:n1',
+                  'updatedAt': '2026-12-26T10:04:00.000Z',
+                  'payload': {'raw': '{"color":"amber"}'},
+                },
+              ],
+            }),
+          );
+        }
+        return const CloudflareHttpResponse(404, '{}');
+      },
+    );
+    addTearDown(backend.close);
+
+    final syncService = CloudSyncService(db: db, backend: backend);
+    final res = await syncService.syncNow(
+      const CloudUser(id: 'u1', email: 'u1@example.com', name: 'Ali'),
+    );
+
+    expect(requestedOffsets, [null, '2']);
+    expect(res.pulled, 5);
+
+    expect((await db.select(db.alarms).get()).single.label, 'Wake Up');
+    expect((await db.select(db.books).get()).single.title, 'Calculus');
+
+    final prefs = {for (final p in await db.select(db.appPreferences).get()) p.key: p.value};
+    expect(prefs['taskConfig:t1'], '{"repeat":"weekly"}');
+    expect(prefs['project.meta:p1'], '{"priority":"high"}');
+    expect(prefs['note.meta:n1'], '{"color":"amber"}');
   });
 }

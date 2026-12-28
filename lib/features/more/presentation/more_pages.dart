@@ -5956,7 +5956,8 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
     }
   }
 
-  Future<void> _add(List<Map<String, dynamic>> rows) async {
+  Future<void> _add() async {
+    if (_checking) return;
     final values = await _toolForm(
       context,
       title: 'یادآور مکان جدید',
@@ -5968,17 +5969,19 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
       initial: {'radius': '150'},
       optional: {},
     );
-    if (values == null) return;
+    if (values == null || !mounted) return;
     final radius = int.tryParse(_toolAscii(values['radius']!));
     if (radius == null || radius < 50 || radius > 10000) {
       if (mounted) _toolNotice(context, 'شعاع باید بین ۵۰ تا ۱۰۰۰۰ متر باشد.');
       return;
     }
+    setState(() => _checking = true);
     try {
       final position = await _position();
       if (position == null || !mounted) return;
+      final latestRows = _toolRecords(ref, 'tools.places', listen: false);
       await _saveToolRecords(ref, 'tools.places', [
-        ...rows,
+        ...latestRows,
         {
           'id': const Uuid().v4(),
           ...values,
@@ -5993,6 +5996,8 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
       if (mounted) {
         _toolNotice(context, error.toString().replaceFirst('Exception: ', ''));
       }
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -6015,7 +6020,7 @@ class _PlaceRemindersPageState extends ConsumerState<PlaceRemindersPage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: _checking ? null : () => _add(rows),
+                onPressed: _checking ? null : _add,
                 icon: const Icon(Icons.add_location_alt_outlined),
                 label: const Text('افزودن مکان فعلی'),
               ),

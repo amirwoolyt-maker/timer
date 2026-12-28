@@ -11,12 +11,14 @@ class SyncResult {
     required this.pushed,
     required this.pulled,
     this.skippedOffline = false,
+    this.accountSwitched = false,
     this.serverTime,
   });
 
   final int pushed;
   final int pulled;
   final bool skippedOffline;
+  final bool accountSwitched;
   final String? serverTime;
 }
 
@@ -36,6 +38,23 @@ class CloudSyncService {
   final CloudflareBackend backend;
 
   static const int _batchSize = 200;
+  static const int _pullPageSize = 500;
+  static const String lastAccountPrefKey = 'sync.last_account_id';
+
+  static const List<String> _unscopedSyncPrefs = <String>[
+    'tools.habits',
+    'tools.customQuests',
+    'weekly.slots',
+    'weekly.exceptions',
+    'gamification.pet',
+  ];
+
+  static const List<String> _unscopedSyncPrefPrefixes = <String>[
+    'sync.entity_meta:',
+    'taskConfig:',
+    'project.meta:',
+    'note.meta:',
+  ];
 
   String _lastSyncKey(String userId) => 'sync.last_server_time:$userId';
   String _metaKey(String userId) => 'sync.entity_meta:$userId';
@@ -69,34 +88,98 @@ class CloudSyncService {
     await db.savePreference(_metaKey(userId), jsonEncode(meta));
   }
 
+  Future<void> _clearLocalSyncedDataForAccountSwitch(String newUserId) async {
+    await db.transaction(() async {
+      await db.delete(db.tasks).go();
+      await db.delete(db.notes).go();
+      await db.delete(db.projects).go();
+      await db.delete(db.studySessions).go();
+      await db.delete(db.alarms).go();
+      await db.delete(db.books).go();
+
+      final allPrefs = await db.select(db.appPreferences).get();
+      final keysToDelete = <String>[];
+      for (final pref in allPrefs) {
+        final key = pref.key;
+        if (_unscopedSyncPrefs.contains(key) ||
+            _unscopedSyncPrefPrefixes.any(key.startsWith) ||
+            key == _lastSyncKey(newUserId)) {
+          keysToDelete.add(key);
+        }
+      }
+      if (keysToDelete.isNotEmpty) {
+        await (db.delete(
+          db.appPreferences,
+        )..where((p) => p.key.isIn(keysToDelete))).go();
+      }
+      await db.savePreference(lastAccountPrefKey, newUserId);
+    });
+  }
+
   Future<SyncResult> syncNow(CloudUser user) async {
     if (user.isOffline) {
       return const SyncResult(pushed: 0, pulled: 0, skippedOffline: true);
     }
 
-    final meta = await _readMeta(user.id);
-    final outgoing = await _collectLocalItems(meta);
+    final lastAccountId = await _readPref(lastAccountPrefKey);
+    final isAccountSwitch =
+        lastAccountId != null && lastAccountId != user.id;
+
+    Map<String, Map<String, String>> meta;
     var pushed = 0;
-    for (var i = 0; i < outgoing.length; i += _batchSize) {
-      final chunk = outgoing.sublist(
-        i,
-        (i + _batchSize).clamp(0, outgoing.length),
-      );
-      final res = await backend.syncPush(chunk);
-      pushed += res.accepted;
+
+    if (isAccountSwitch) {
+      // Never push previous account's local data into the newly signed-in account.
+      await _clearLocalSyncedDataForAccountSwitch(user.id);
+      meta = <String, Map<String, String>>{};
+    } else {
+      await db.savePreference(lastAccountPrefKey, user.id);
+      meta = await _readMeta(user.id);
+      final outgoing = await _collectLocalItems(meta);
+      for (var i = 0; i < outgoing.length; i += _batchSize) {
+        final chunk = outgoing.sublist(
+          i,
+          (i + _batchSize).clamp(0, outgoing.length),
+        );
+        final res = await backend.syncPush(chunk);
+        pushed += res.accepted;
+      }
     }
 
-    final lastSince = await _readPref(_lastSyncKey(user.id));
-    final pullRes = await backend.syncPull(since: lastSince);
-    final applied = await _applyRemoteItems(pullRes.items, meta);
+    final lastSince = isAccountSwitch
+        ? null
+        : await _readPref(_lastSyncKey(user.id));
 
-    final nextCursor = pullRes.serverTime ?? DateTime.now().toUtc().toIso8601String();
+    final allRemoteItems = <Map<String, dynamic>>[];
+    String? serverTime;
+    int? offset;
+    var hasMore = true;
+    while (hasMore) {
+      final pullRes = await backend.syncPull(
+        since: lastSince,
+        limit: _pullPageSize,
+        offset: offset,
+      );
+      allRemoteItems.addAll(pullRes.items);
+      serverTime = pullRes.serverTime ?? serverTime;
+      final nextOffset = pullRes.nextOffset;
+      if (pullRes.hasMore && nextOffset != null && nextOffset != offset) {
+        offset = nextOffset;
+      } else {
+        hasMore = false;
+      }
+    }
+
+    final applied = await _applyRemoteItems(allRemoteItems, meta);
+
+    final nextCursor = serverTime ?? DateTime.now().toUtc().toIso8601String();
     await db.savePreference(_lastSyncKey(user.id), nextCursor);
     await _saveMeta(user.id, meta);
 
     return SyncResult(
       pushed: pushed,
       pulled: applied,
+      accountSwitched: isAccountSwitch,
       serverTime: nextCursor,
     );
   }
@@ -109,12 +192,38 @@ class CloudSyncService {
     return (val == null || val.isEmpty) ? null : val;
   }
 
+  String _taskHash(Task t) => jsonEncode([
+    t.title,
+    t.description,
+    t.category,
+    t.priority,
+    t.dueAt?.toUtc().toIso8601String(),
+    t.completed,
+    t.completedAt?.toUtc().toIso8601String(),
+    t.deletedAt?.toUtc().toIso8601String(),
+  ]);
+
   String _projectHash(Project p) => jsonEncode([
     p.name,
     p.description,
     p.color,
     p.deadline?.toUtc().toIso8601String(),
     p.deletedAt?.toUtc().toIso8601String(),
+  ]);
+
+  String _alarmHash(Alarm a) => jsonEncode([
+    a.label,
+    a.hour,
+    a.minute,
+    a.enabled,
+    a.challengeLevel,
+    a.wrongAttempts,
+  ]);
+
+  String _bookHash(Book b) => jsonEncode([
+    b.title,
+    b.grade,
+    b.subject,
   ]);
 
   Future<List<Map<String, dynamic>>> _collectLocalItems(
@@ -125,14 +234,29 @@ class CloudSyncService {
 
     final tasks = await db.select(db.tasks).get();
     for (final t in tasks) {
-      final updatedAt = (t.deletedAt ?? t.completedAt ?? t.createdAt)
-          .toUtc()
-          .toIso8601String();
+      final key = 'tasks:${t.id}';
+      final hash = _taskHash(t);
+      final prev = meta[key];
+      final String updatedAt;
+      if (t.deletedAt != null) {
+        updatedAt = t.deletedAt!.toUtc().toIso8601String();
+      } else if (prev != null &&
+          prev['hash'] == hash &&
+          (prev['updatedAt'] ?? '').isNotEmpty) {
+        updatedAt = prev['updatedAt']!;
+      } else if (prev != null && prev['hash'] != hash) {
+        // Task was modified locally (e.g., unchecked or edited) -> bump timestamp.
+        updatedAt = nowIso;
+      } else {
+        updatedAt = (t.completedAt ?? t.createdAt).toUtc().toIso8601String();
+      }
+      meta[key] = {'hash': hash, 'updatedAt': updatedAt};
       items.add({
         'entityType': 'tasks',
         'entityId': t.id,
         'updatedAt': updatedAt,
-        if (t.deletedAt != null) 'deletedAt': t.deletedAt!.toUtc().toIso8601String(),
+        if (t.deletedAt != null)
+          'deletedAt': t.deletedAt!.toUtc().toIso8601String(),
         'payload': {
           'id': t.id,
           'title': t.title,
@@ -155,7 +279,8 @@ class CloudSyncService {
         'entityType': 'notes',
         'entityId': n.id,
         'updatedAt': updatedAt,
-        if (n.deletedAt != null) 'deletedAt': n.deletedAt!.toUtc().toIso8601String(),
+        if (n.deletedAt != null)
+          'deletedAt': n.deletedAt!.toUtc().toIso8601String(),
         'payload': {
           'id': n.id,
           'title': n.title,
@@ -186,13 +311,15 @@ class CloudSyncService {
         'entityType': 'projects',
         'entityId': p.id,
         'updatedAt': updatedAt,
-        if (p.deletedAt != null) 'deletedAt': p.deletedAt!.toUtc().toIso8601String(),
+        if (p.deletedAt != null)
+          'deletedAt': p.deletedAt!.toUtc().toIso8601String(),
         'payload': {
           'id': p.id,
           'name': p.name,
           'description': p.description,
           'color': p.color,
-          if (p.deadline != null) 'deadline': p.deadline!.toUtc().toIso8601String(),
+          if (p.deadline != null)
+            'deadline': p.deadline!.toUtc().toIso8601String(),
         },
       });
     }
@@ -208,6 +335,57 @@ class CloudSyncService {
           'subject': s.subject,
           'durationMinutes': s.durationMinutes,
           'startedAt': s.startedAt.toUtc().toIso8601String(),
+        },
+      });
+    }
+
+    final alarms = await db.select(db.alarms).get();
+    for (final a in alarms) {
+      final key = 'alarms:${a.id}';
+      final hash = _alarmHash(a);
+      final prev = meta[key];
+      final updatedAt = (prev != null &&
+              prev['hash'] == hash &&
+              (prev['updatedAt'] ?? '').isNotEmpty)
+          ? prev['updatedAt']!
+          : nowIso;
+      meta[key] = {'hash': hash, 'updatedAt': updatedAt};
+      items.add({
+        'entityType': 'alarms',
+        'entityId': a.id,
+        'updatedAt': updatedAt,
+        'payload': {
+          'id': a.id,
+          'label': a.label,
+          'hour': a.hour,
+          'minute': a.minute,
+          'enabled': a.enabled,
+          'challengeLevel': a.challengeLevel,
+          'wrongAttempts': a.wrongAttempts,
+        },
+      });
+    }
+
+    final books = await db.select(db.books).get();
+    for (final b in books) {
+      final key = 'books:${b.id}';
+      final hash = _bookHash(b);
+      final prev = meta[key];
+      final updatedAt = (prev != null &&
+              prev['hash'] == hash &&
+              (prev['updatedAt'] ?? '').isNotEmpty)
+          ? prev['updatedAt']!
+          : nowIso;
+      meta[key] = {'hash': hash, 'updatedAt': updatedAt};
+      items.add({
+        'entityType': 'books',
+        'entityId': b.id,
+        'updatedAt': updatedAt,
+        'payload': {
+          'id': b.id,
+          'title': b.title,
+          'grade': b.grade,
+          'subject': b.subject,
         },
       });
     }
@@ -254,6 +432,36 @@ class CloudSyncService {
       });
     }
 
+    // Prefix-backed preference metadata collections
+    for (final entry in prefMap.entries) {
+      final prefKey = entry.key;
+      final raw = entry.value;
+      if (raw.trim().isEmpty) continue;
+      String? entityType;
+      if (prefKey.startsWith('taskConfig:')) {
+        entityType = 'task_configs';
+      } else if (prefKey.startsWith('project.meta:')) {
+        entityType = 'project_metas';
+      } else if (prefKey.startsWith('note.meta:')) {
+        entityType = 'note_metas';
+      }
+      if (entityType == null) continue;
+      final metaKey = '$entityType:$prefKey';
+      final prev = meta[metaKey];
+      final updatedAt = (prev != null &&
+              prev['hash'] == raw &&
+              (prev['updatedAt'] ?? '').isNotEmpty)
+          ? prev['updatedAt']!
+          : nowIso;
+      meta[metaKey] = {'hash': raw, 'updatedAt': updatedAt};
+      items.add({
+        'entityType': entityType,
+        'entityId': prefKey,
+        'updatedAt': updatedAt,
+        'payload': {'raw': raw},
+      });
+    }
+
     return items;
   }
 
@@ -282,57 +490,72 @@ class CloudSyncService {
             final existing = await (db.select(
               db.tasks,
             )..where((t) => t.id.equals(entityId))).getSingleOrNull();
+            final taskMetaUpdated = DateTime.tryParse(
+              meta['tasks:$entityId']?['updatedAt'] ?? '',
+            )?.toUtc();
             final localUpdated = existing == null
                 ? null
-                : (existing.deletedAt ?? existing.completedAt ?? existing.createdAt)
-                    .toUtc();
+                : (existing.deletedAt?.toUtc() ??
+                      taskMetaUpdated ??
+                      (existing.completedAt ?? existing.createdAt).toUtc());
             if (localUpdated != null &&
                 remoteUpdatedAt != null &&
                 remoteUpdatedAt.isBefore(localUpdated)) {
               continue;
             }
+            final nextTitle = '${payload['title'] ?? existing?.title ?? ''}';
+            final nextDesc =
+                '${payload['description'] ?? existing?.description ?? ''}';
+            final nextCategory =
+                '${payload['category'] ?? existing?.category ?? 'درسی'}';
+            final nextPriority =
+                '${payload['priority'] ?? existing?.priority ?? 'متوسط'}';
+            final nextDueAt = payload['dueAt'] is String
+                ? DateTime.tryParse(payload['dueAt'] as String)?.toLocal()
+                : existing?.dueAt;
+            final nextCompleted = payload['completed'] is bool
+                ? payload['completed'] as bool
+                : (existing?.completed ?? false);
+            final nextCompletedAt = payload['completedAt'] is String
+                ? DateTime.tryParse(payload['completedAt'] as String)?.toLocal()
+                : null;
+            final nextDeletedAt = remoteDeletedAt?.toLocal();
+            final nextCreatedAt =
+                (payload['createdAt'] is String
+                        ? DateTime.tryParse(
+                            payload['createdAt'] as String,
+                          )?.toLocal()
+                        : null) ??
+                    existing?.createdAt ??
+                    DateTime.now();
             await db.into(db.tasks).insertOnConflictUpdate(
               TasksCompanion(
                 id: Value(entityId),
-                title: Value('${payload['title'] ?? existing?.title ?? ''}'),
-                description: Value(
-                  '${payload['description'] ?? existing?.description ?? ''}',
-                ),
-                category: Value(
-                  '${payload['category'] ?? existing?.category ?? 'درسی'}',
-                ),
-                priority: Value(
-                  '${payload['priority'] ?? existing?.priority ?? 'متوسط'}',
-                ),
-                dueAt: Value(
-                  payload['dueAt'] is String
-                      ? DateTime.tryParse(payload['dueAt'] as String)?.toLocal()
-                      : existing?.dueAt,
-                ),
-                completed: Value(
-                  payload['completed'] is bool
-                      ? payload['completed'] as bool
-                      : (existing?.completed ?? false),
-                ),
-                completedAt: Value(
-                  payload['completedAt'] is String
-                      ? DateTime.tryParse(
-                          payload['completedAt'] as String,
-                        )?.toLocal()
-                      : null,
-                ),
-                deletedAt: Value(remoteDeletedAt?.toLocal()),
-                createdAt: Value(
-                  (payload['createdAt'] is String
-                          ? DateTime.tryParse(
-                              payload['createdAt'] as String,
-                            )?.toLocal()
-                          : null) ??
-                      existing?.createdAt ??
-                      DateTime.now(),
-                ),
+                title: Value(nextTitle),
+                description: Value(nextDesc),
+                category: Value(nextCategory),
+                priority: Value(nextPriority),
+                dueAt: Value(nextDueAt),
+                completed: Value(nextCompleted),
+                completedAt: Value(nextCompletedAt),
+                deletedAt: Value(nextDeletedAt),
+                createdAt: Value(nextCreatedAt),
               ),
             );
+            meta['tasks:$entityId'] = {
+              'hash': jsonEncode([
+                nextTitle,
+                nextDesc,
+                nextCategory,
+                nextPriority,
+                nextDueAt?.toUtc().toIso8601String(),
+                nextCompleted,
+                nextCompletedAt?.toUtc().toIso8601String(),
+                nextDeletedAt?.toUtc().toIso8601String(),
+              ]),
+              'updatedAt':
+                  (remoteUpdatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+            };
             applied++;
 
           case 'notes':
@@ -429,11 +652,93 @@ class CloudSyncService {
             );
             applied++;
 
+          case 'alarms':
+            final metaKey = 'alarms:$entityId';
+            final localAlarmUpdated = DateTime.tryParse(
+              meta[metaKey]?['updatedAt'] ?? '',
+            )?.toUtc();
+            if (localAlarmUpdated != null &&
+                remoteUpdatedAt != null &&
+                remoteUpdatedAt.isBefore(localAlarmUpdated)) {
+              continue;
+            }
+            final existing = await (db.select(
+              db.alarms,
+            )..where((a) => a.id.equals(entityId))).getSingleOrNull();
+            final nextLabel = '${payload['label'] ?? existing?.label ?? ''}';
+            final nextHour = (payload['hour'] as num?)?.toInt() ?? existing?.hour ?? 7;
+            final nextMinute = (payload['minute'] as num?)?.toInt() ?? existing?.minute ?? 0;
+            final nextEnabled = payload['enabled'] is bool
+                ? payload['enabled'] as bool
+                : (existing?.enabled ?? true);
+            final nextChallenge =
+                '${payload['challengeLevel'] ?? existing?.challengeLevel ?? 'آسان'}';
+            final nextWrong =
+                (payload['wrongAttempts'] as num?)?.toInt() ?? existing?.wrongAttempts ?? 0;
+            await db.into(db.alarms).insertOnConflictUpdate(
+              AlarmsCompanion(
+                id: Value(entityId),
+                label: Value(nextLabel),
+                hour: Value(nextHour),
+                minute: Value(nextMinute),
+                enabled: Value(nextEnabled),
+                challengeLevel: Value(nextChallenge),
+                wrongAttempts: Value(nextWrong),
+              ),
+            );
+            meta[metaKey] = {
+              'hash': jsonEncode([
+                nextLabel,
+                nextHour,
+                nextMinute,
+                nextEnabled,
+                nextChallenge,
+                nextWrong,
+              ]),
+              'updatedAt':
+                  (remoteUpdatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+            };
+            applied++;
+
+          case 'books':
+            final metaKey = 'books:$entityId';
+            final localBookUpdated = DateTime.tryParse(
+              meta[metaKey]?['updatedAt'] ?? '',
+            )?.toUtc();
+            if (localBookUpdated != null &&
+                remoteUpdatedAt != null &&
+                remoteUpdatedAt.isBefore(localBookUpdated)) {
+              continue;
+            }
+            final existing = await (db.select(
+              db.books,
+            )..where((b) => b.id.equals(entityId))).getSingleOrNull();
+            final nextTitle = '${payload['title'] ?? existing?.title ?? ''}';
+            final nextGrade = '${payload['grade'] ?? existing?.grade ?? ''}';
+            final nextSubject = '${payload['subject'] ?? existing?.subject ?? ''}';
+            await db.into(db.books).insertOnConflictUpdate(
+              BooksCompanion(
+                id: Value(entityId),
+                title: Value(nextTitle),
+                grade: Value(nextGrade),
+                subject: Value(nextSubject),
+              ),
+            );
+            meta[metaKey] = {
+              'hash': jsonEncode([nextTitle, nextGrade, nextSubject]),
+              'updatedAt':
+                  (remoteUpdatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+            };
+            applied++;
+
           case 'habits':
           case 'custom_quests':
           case 'weekly_slots':
           case 'weekly_exceptions':
           case 'gamification':
+          case 'task_configs':
+          case 'project_metas':
+          case 'note_metas':
             final raw = payload['raw'];
             if (raw is String) {
               final metaKey = '$entityType:$entityId';

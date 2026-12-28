@@ -355,7 +355,9 @@ describe('Worker HTTP integration tests', () => {
     expect(like2.status).toBe(200);
     expect(like1.body.id).toBe(like2.body.id);
 
-    const listLikes = await req(env, `/entries/likes?parentId=${postId}`);
+    const listLikes = await req(env, `/entries/likes?parentId=${postId}`, {
+      headers: { Authorization: `Bearer ${user1.token}` },
+    });
     expect(listLikes.status).toBe(200);
     expect(listLikes.body.entries).toHaveLength(1);
 
@@ -539,7 +541,9 @@ describe('Worker HTTP integration tests', () => {
     });
     expect(hijack.status).toBe(409);
 
-    const postsAfter = await req(env, '/entries/posts');
+    const postsAfter = await req(env, '/entries/posts', {
+      headers: { Authorization: `Bearer ${u1.token}` },
+    });
     expect(postsAfter.body.entries[0].body).toBe('پست اصلی');
 
     // 2. Non-string body is rejected with 400 instead of coercing "[object Object]"
@@ -636,7 +640,9 @@ describe('Worker HTTP integration tests', () => {
     expect(joinRes.status).toBe(201);
 
     // List members
-    const listMembers = await req(env, `/entries/members?parentId=${roomId}`);
+    const listMembers = await req(env, `/entries/members?parentId=${roomId}`, {
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
     expect(listMembers.status).toBe(200);
     expect(listMembers.body.entries).toHaveLength(1);
     expect(listMembers.body.entries[0].ownerId).toBe(alice.user.id);
@@ -916,5 +922,270 @@ describe('Worker HTTP integration tests', () => {
       }),
     });
     expect(newPwLogin.status).toBe(200);
+  });
+
+  it('enforces Phase 1 security, rate limits, profanity whitelist, leaderboard reset guard, and sync pagination', async () => {
+    const { env, mockDb } = createEnv();
+
+    // L-1: profanity whitelist preserves benign words/names
+    expect(maskProfanity('skirt kirk shakir zakir bashir')).toBe(
+      'skirt kirk shakir zakir bashir',
+    );
+
+    // H-5: strip client-supplied resetReason and resetAt from POST /entries/scores
+    const cleanedScore = validateEntryPayloadSync({
+      collection: 'scores',
+      ownerId: 'u1',
+      body: JSON.stringify({
+        boardId: 'pomodoro',
+        hours: 5,
+        resetReason: 'fake reason',
+        resetAt: '2026-01-01T00:00:00.000Z',
+      }),
+      parentId: '',
+    });
+    const parsedScore = JSON.parse(cleanedScore.body) as Record<string, unknown>;
+    expect(parsedScore.resetReason).toBeUndefined();
+    expect(parsedScore.resetAt).toBeUndefined();
+
+    const user = await signInUser(env, 'phase1.user@example.com');
+    const admin = await signInUser(env, 'phase1.admin@example.com');
+    mockDb.db
+      .prepare("UPDATE users SET role = 'admin' WHERE id = ?")
+      .run(admin.user.id);
+
+    // C-2: GET /entries/:collection requires auth (401)
+    expect((await req(env, '/entries/posts')).status).toBe(401);
+    expect((await req(env, '/entries/reports')).status).toBe(401);
+    expect((await req(env, '/entries/audit_logs')).status).toBe(401);
+
+    // C-2: social collection works when authenticated
+    expect(
+      (
+        await req(env, '/entries/posts', {
+          headers: { Authorization: `Bearer ${user.token}` },
+        })
+      ).status,
+    ).toBe(200);
+
+    // C-2: restricted collections return 403 for non-admin, 200 for admin / x-admin-secret
+    expect(
+      (
+        await req(env, '/entries/reports', {
+          headers: { Authorization: `Bearer ${user.token}` },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await req(env, '/entries/audit_logs', {
+          headers: { Authorization: `Bearer ${user.token}` },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await req(env, '/entries/reports', {
+          headers: { Authorization: `Bearer ${admin.token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await req(env, '/entries/audit_logs', {
+          headers: { 'x-admin-secret': 'super-secret-admin-key' },
+        })
+      ).status,
+    ).toBe(200);
+
+    // M-5: extraMeta whitelists keys and masks profanity
+    const postWithMeta = await req(env, '/entries/posts', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        body: 'سلام',
+        meta: {
+          tag: 'study shit',
+          evilField: 'should-be-dropped',
+          name: 'Spoofed Name',
+        },
+      }),
+    });
+    expect(postWithMeta.status).toBe(201);
+    expect(postWithMeta.body.entry.meta.tag).toBe('study ****');
+    expect(postWithMeta.body.entry.meta.evilField).toBeUndefined();
+    expect(postWithMeta.body.entry.meta.name).not.toBe('Spoofed Name');
+
+    // H-5: reset user cannot immediately republish inflated score, but can publish 1 legitimate hour
+    const pub100 = await req(env, '/leaderboard/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ boardId: 'pomodoro', hours: 100 }),
+    });
+    expect(pub100.status).toBe(200);
+    const resetRes = await req(env, '/admin/leaderboard/reset', {
+      method: 'POST',
+      headers: {
+        'x-admin-secret': 'super-secret-admin-key',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        boardId: 'pomodoro',
+        userId: user.user.id,
+        reason: 'تقلب',
+      }),
+    });
+    expect(resetRes.status).toBe(200);
+    const republishInflated = await req(env, '/leaderboard/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ boardId: 'pomodoro', hours: 100 }),
+    });
+    expect(republishInflated.status).toBe(403);
+    const republishOneHour = await req(env, '/leaderboard/publish', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ boardId: 'pomodoro', hours: 1 }),
+    });
+    expect(republishOneHour.status).toBe(200);
+
+    // H-3: /auth/login rate limit after 10 failures
+    const regRl = await req(env, '/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'ratelimit@example.com',
+        password: 'ValidPassword123',
+        name: 'آرش',
+      }),
+    });
+    expect(regRl.status).toBe(201);
+    for (let i = 0; i < 10; i++) {
+      const fail = await req(env, '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'ratelimit@example.com',
+          password: 'WrongPassword',
+        }),
+      });
+      expect(fail.status).toBe(401);
+    }
+    const blockedLogin = await req(env, '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'ratelimit@example.com',
+        password: 'ValidPassword123',
+      }),
+    });
+    expect(blockedLogin.status).toBe(429);
+
+    // H-3: /auth/forgot-password cooldown returns 429 and preserves reset_attempts
+    const fp1 = await req(env, '/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ratelimit@example.com' }),
+    });
+    expect(fp1.status).toBe(200);
+    // Simulate 2 failed attempts on reset code
+    mockDb.db
+      .prepare('UPDATE users SET reset_attempts = 2 WHERE email = ?')
+      .run('ratelimit@example.com');
+    const fp2 = await req(env, '/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ratelimit@example.com' }),
+    });
+    expect(fp2.status).toBe(429);
+    const attemptRow = mockDb.db
+      .prepare('SELECT reset_attempts FROM users WHERE email = ?')
+      .get('ratelimit@example.com') as { reset_attempts: number };
+    expect(attemptRow.reset_attempts).toBe(2);
+
+    // H-3: Resend 5xx clears reset_code_hash on forgot-password
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('boom', { status: 500 }),
+    );
+    const { env: resendEnv, mockDb: resendDb } = createEnv({
+      RESEND_API_KEY: 're_test_key',
+    });
+    await req(resendEnv, '/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'resendfail@example.com',
+        password: 'ValidPassword123',
+      }),
+    });
+    const fpFail = await req(resendEnv, '/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'resendfail@example.com' }),
+    });
+    expect(fpFail.status).toBe(502);
+    const clearedRow = resendDb.db
+      .prepare('SELECT reset_code_hash FROM users WHERE email = ?')
+      .get('resendfail@example.com') as { reset_code_hash: string | null };
+    expect(clearedRow.reset_code_hash).toBeNull();
+
+    // H-4, M-7, H-6: /sync pagination, future updatedAt clamping, and new entity types
+    const futureTs = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    const syncItems = [
+      { entityType: 'alarms', entityId: 'a1', payload: { label: 'Morning' }, updatedAt: '2026-12-26T10:00:00.000Z' },
+      { entityType: 'books', entityId: 'b1', payload: { title: 'Physics' }, updatedAt: '2026-12-26T10:01:00.000Z' },
+      { entityType: 'task_configs', entityId: 'taskConfig:t1', payload: { raw: '{}' }, updatedAt: '2026-12-26T10:02:00.000Z' },
+      { entityType: 'project_metas', entityId: 'project.meta:p1', payload: { raw: '{}' }, updatedAt: '2026-12-26T10:03:00.000Z' },
+      { entityType: 'note_metas', entityId: 'note.meta:n1', payload: { raw: '{}' }, updatedAt: futureTs },
+    ];
+    const postSync = await req(env, '/sync', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ items: syncItems }),
+    });
+    expect(postSync.status).toBe(200);
+    expect(postSync.body.accepted).toBe(5);
+
+    const page1 = await req(env, '/sync?limit=2&offset=0', {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    expect(page1.status).toBe(200);
+    expect(page1.body.items).toHaveLength(2);
+    expect(page1.body.hasMore).toBe(true);
+    expect(page1.body.nextOffset).toBe(2);
+
+    const page2 = await req(env, '/sync?limit=2&offset=2', {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    expect(page2.status).toBe(200);
+    expect(page2.body.items).toHaveLength(2);
+    expect(page2.body.hasMore).toBe(true);
+    expect(page2.body.nextOffset).toBe(4);
+
+    const page3 = await req(env, '/sync?limit=2&offset=4', {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    expect(page3.status).toBe(200);
+    expect(page3.body.items).toHaveLength(1);
+    expect(page3.body.hasMore).toBe(false);
+    expect(page3.body.nextOffset).toBeNull();
+    // Future updatedAt must have been clamped close to server clock
+    const clampedMs = Date.parse(page3.body.items[0].updatedAt);
+    expect(clampedMs).toBeLessThan(Date.now() + 60_000);
   });
 });

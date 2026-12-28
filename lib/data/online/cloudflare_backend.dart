@@ -5,13 +5,20 @@ import '../local/app_database.dart';
 import 'online_backend.dart';
 
 class CloudflareApiException implements Exception {
-  const CloudflareApiException(this.statusCode, this.message);
+  const CloudflareApiException(
+    this.statusCode,
+    this.message, {
+    this.remainingDays,
+  });
 
   final int statusCode;
   final String message;
+  final int? remainingDays;
 
   @override
-  String toString() => 'CloudflareApiException($statusCode): $message';
+  String toString() => remainingDays != null
+      ? 'CloudflareApiException($statusCode, remainingDays=$remainingDays): $message'
+      : 'CloudflareApiException($statusCode): $message';
 }
 
 class CloudflareHttpResponse {
@@ -34,23 +41,28 @@ Future<CloudflareHttpResponse> _sendWithClient(
   String method,
   Uri uri,
   Map<String, String> headers,
-  String? body,
-) async {
-  final request = await client
-      .openUrl(method, uri)
-      .timeout(const Duration(seconds: 12));
-  headers.forEach(request.headers.set);
-  if (body != null) {
-    final bytes = utf8.encode(body);
-    request.headers.contentLength = bytes.length;
-    request.add(bytes);
+  String? body, {
+  Duration timeout = const Duration(seconds: 12),
+}) async {
+  HttpClientRequest? request;
+  try {
+    request = await client.openUrl(method, uri).timeout(timeout);
+    headers.forEach(request.headers.set);
+    if (body != null) {
+      final bytes = utf8.encode(body);
+      request.headers.contentLength = bytes.length;
+      request.add(bytes);
+    }
+    final response = await request.close().timeout(timeout);
+    final responseBody = await utf8.decoder
+        .bind(response)
+        .join()
+        .timeout(timeout);
+    return CloudflareHttpResponse(response.statusCode, responseBody);
+  } on TimeoutException {
+    request?.abort();
+    rethrow;
   }
-  final response = await request.close().timeout(const Duration(seconds: 15));
-  final responseBody = await utf8.decoder
-      .bind(response)
-      .join()
-      .timeout(const Duration(seconds: 15));
-  return CloudflareHttpResponse(response.statusCode, responseBody);
 }
 
 class CloudflareBackend implements OnlineBackend {
@@ -65,13 +77,28 @@ class CloudflareBackend implements OnlineBackend {
   final CloudflareHttpSender? _customSender;
   HttpClient? _httpClient;
 
-  CloudflareHttpSender get _sender =>
-      _customSender ??
-      (method, uri, headers, body) {
-        final client = _httpClient ??=
-            (HttpClient()..connectionTimeout = const Duration(seconds: 12));
-        return _sendWithClient(client, method, uri, headers, body);
-      };
+  Future<CloudflareHttpResponse> _send(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    String? body, {
+    Duration timeout = const Duration(seconds: 12),
+  }) {
+    final custom = _customSender;
+    if (custom != null) {
+      return custom(method, uri, headers, body).timeout(timeout);
+    }
+    final client = _httpClient ??=
+        (HttpClient()..connectionTimeout = const Duration(seconds: 12));
+    return _sendWithClient(
+      client,
+      method,
+      uri,
+      headers,
+      body,
+      timeout: timeout,
+    );
+  }
 
   void close() {
     _httpClient?.close(force: true);
@@ -149,6 +176,7 @@ class CloudflareBackend implements OnlineBackend {
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
     bool includeAuth = true,
+    Duration timeout = const Duration(seconds: 12),
   }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -162,11 +190,12 @@ class CloudflareBackend implements OnlineBackend {
       }
     }
 
-    final response = await _sender(
+    final response = await _send(
       method,
       _uri(path, queryParameters),
       headers,
       body == null ? null : jsonEncode(body),
+      timeout: timeout,
     );
 
     Map<String, dynamic> decoded = const <String, dynamic>{};
@@ -190,7 +219,12 @@ class CloudflareBackend implements OnlineBackend {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final msg = '${decoded['error'] ?? decoded['message'] ?? 'HTTP ${response.statusCode}'}';
-      throw CloudflareApiException(response.statusCode, msg);
+      final remainingDays = (decoded['remainingDays'] as num?)?.toInt();
+      throw CloudflareApiException(
+        response.statusCode,
+        msg,
+        remainingDays: remainingDays,
+      );
     }
 
     return decoded;
@@ -226,8 +260,10 @@ class CloudflareBackend implements OnlineBackend {
     final token = await _getToken();
     if (token == null || token.isEmpty) return null;
     try {
-      final data = await requestJson('GET', '/auth/me').timeout(
-        const Duration(seconds: 5),
+      final data = await requestJson(
+        'GET',
+        '/auth/me',
+        timeout: const Duration(seconds: 5),
       );
       final rawUser = data['user'];
       if (rawUser is Map<String, dynamic>) {
@@ -601,14 +637,23 @@ class CloudflareBackend implements OnlineBackend {
   }
 
   /// Pulls synced user items from Cloudflare D1 (`GET /sync`).
-  Future<({List<Map<String, dynamic>> items, String? serverTime})> syncPull({
+  Future<({
+    List<Map<String, dynamic>> items,
+    String? serverTime,
+    bool hasMore,
+    int? nextOffset,
+  })> syncPull({
     String? since,
     String? entityType,
+    int? limit,
+    int? offset,
   }) async {
     final query = <String, String>{
       if (since != null && since.trim().isNotEmpty) 'since': since.trim(),
       if (entityType != null && entityType.trim().isNotEmpty)
         'entityType': entityType.trim(),
+      if (limit != null) 'limit': '$limit',
+      if (offset != null) 'offset': '$offset',
     };
     final data = await requestJson('GET', '/sync', queryParameters: query);
     final rawItems = data['items'];
@@ -619,7 +664,14 @@ class CloudflareBackend implements OnlineBackend {
               .toList()
         : const <Map<String, dynamic>>[];
     final serverTime = data['serverTime'] as String?;
-    return (items: items, serverTime: serverTime);
+    final hasMore = data['hasMore'] == true;
+    final nextOffset = (data['nextOffset'] as num?)?.toInt();
+    return (
+      items: items,
+      serverTime: serverTime,
+      hasMore: hasMore,
+      nextOffset: nextOffset,
+    );
   }
 
   /// Pushes a batch of user items to Cloudflare D1 (`POST /sync`).

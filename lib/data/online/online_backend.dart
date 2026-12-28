@@ -273,6 +273,24 @@ String onlineError(Object error, {bool english = false}) {
           : 'کد نامعتبر یا منقضی است، یا باید دوباره وارد حساب شوی.';
     }
     if (error.statusCode == 403) {
+      final msg = error.message.trim();
+      final lower = msg.toLowerCase();
+      final daysMatch = RegExp(
+        r'remaining(?:days|_days)?\D*(\d+)',
+        caseSensitive: false,
+      ).firstMatch(msg);
+      final remainingDays =
+          error.remainingDays?.toString() ?? daysMatch?.group(1);
+      if (remainingDays != null) {
+        return english
+            ? 'Access denied ($remainingDays days remaining): $msg'
+            : 'دسترسی مجاز نیست ($remainingDays روز باقی مانده): $msg';
+      }
+      if (msg.isNotEmpty && lower != 'http 403' && lower != 'forbidden') {
+        return english
+            ? 'Not enough permissions: $msg'
+            : 'دسترسی کافی نیست: $msg';
+      }
       return english
           ? 'Not enough permissions; check your sign-in and account rules.'
           : 'دسترسی کافی نیست؛ ورود و مجوزهای حساب را بررسی کن.';
@@ -292,6 +310,13 @@ String onlineError(Object error, {bool english = false}) {
       return english ? 'This item already exists.' : 'این مورد قبلاً ثبت شده است.';
     }
     if (error.statusCode == 400) {
+      final msg = error.message.trim();
+      final lower = msg.toLowerCase();
+      if (msg.isNotEmpty && lower != 'http 400' && lower != 'bad request') {
+        return english
+            ? 'Invalid input: $msg'
+            : 'مقدار واردشده معتبر نیست: $msg';
+      }
       return english
           ? 'The entered value is not valid.'
           : 'مقدار واردشده معتبر نیست.';

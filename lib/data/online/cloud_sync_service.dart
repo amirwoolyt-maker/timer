@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/gamification/xp_pet_service.dart';
+import '../../core/notifications/planner_reminder_coordinator.dart';
+import '../konkoor_db/konkoor_providers.dart';
 import '../local/app_database.dart';
 import '../repositories/providers.dart';
 import 'online_backend.dart';
@@ -26,16 +28,46 @@ final cloudSyncServiceProvider = Provider<CloudSyncService?>((ref) {
   final backend = ref.watch(onlineBackendProvider);
   if (backend is! CloudflareBackend) return null;
   final db = ref.read(databaseProvider);
-  return CloudSyncService(db: db, backend: backend);
+  return CloudSyncService(
+    db: db,
+    backend: backend,
+    onAccountSwitch: () async {
+      try {
+        await ref.read(plannerNotificationServiceProvider).cancelAllManaged();
+      } catch (_) {
+        // Notification plugin may be unavailable in headless tests.
+      }
+      try {
+        final hiveDb = await ref.read(konkoorDatabaseProvider.future);
+        if (hiveDb.isOpen) {
+          await hiveDb.clearAll();
+        }
+      } catch (_) {
+        // Hive may be unavailable in headless tests without path_provider.
+      }
+      try {
+        // Second sweep closes any race where a pre-switch debounce timer fired
+        // while Hive was opening/clearing.
+        await ref.read(plannerNotificationServiceProvider).cancelAllManaged();
+      } catch (_) {
+        // Notification plugin may be unavailable in headless tests.
+      }
+    },
+  );
 });
 
 /// Offline-first sync coordinator between local Drift SQLite / [appPreferences]
 /// and Cloudflare D1 `/sync`.
 class CloudSyncService {
-  CloudSyncService({required this.db, required this.backend});
+  CloudSyncService({
+    required this.db,
+    required this.backend,
+    this.onAccountSwitch,
+  });
 
   final AppDatabase db;
   final CloudflareBackend backend;
+  final Future<void> Function()? onAccountSwitch;
 
   static const int _batchSize = 200;
   static const int _pullPageSize = 500;
@@ -46,6 +78,7 @@ class CloudSyncService {
     'tools.customQuests',
     'weekly.slots',
     'weekly.exceptions',
+    'weekly.migratedToHive',
     'gamification.pet',
   ];
 
@@ -131,6 +164,9 @@ class CloudSyncService {
     if (isAccountSwitch) {
       // Never push previous account's local data into the newly signed-in account.
       await _clearLocalSyncedDataForAccountSwitch(user.id);
+      if (onAccountSwitch != null) {
+        await onAccountSwitch!();
+      }
       meta = <String, Map<String, String>>{};
     } else {
       await db.savePreference(lastAccountPrefKey, user.id);

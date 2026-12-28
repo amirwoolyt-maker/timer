@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/notifications/planner_reminder_coordinator.dart';
 import 'core/state/app_state.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_scenes.dart';
@@ -100,6 +101,11 @@ class _SessionGateState extends ConsumerState<SessionGate>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (_alarmCheck != null) _checkAlarm();
+      unawaited(
+        ref
+            .read(plannerReminderCoordinatorProvider.notifier)
+            .reconcileNow(refreshTimezone: true),
+      );
       final user = ref.read(cloudUserProvider).asData?.value;
       if ((user != null && user.isOffline) || _offlineTools) {
         ref.invalidate(cloudUserProvider);
@@ -186,6 +192,9 @@ class _SessionGateState extends ConsumerState<SessionGate>
 
   @override
   Widget build(BuildContext context) {
+    // Keep planner reminder reconciliation active at app scope across all
+    // session states (including before AppShell mounts).
+    ref.listen(plannerReminderCoordinatorProvider, (_, _) {});
     // A scheduled ringing alarm must remain dismissible even while signed out or offline.
     if (_ringing) return const Scaffold(body: SafeArea(child: AlarmsPage()));
     if (ref.watch(onlineBackendProvider) == null) return const AppShell();
@@ -379,6 +388,7 @@ class _AppShellState extends ConsumerState<AppShell>
   String? storageError;
   bool changingPage = false;
   bool _checkingNativeAlarm = false;
+  StreamSubscription<String?>? _notificationTapSub;
 
   @override
   void didChangeDependencies() {
@@ -400,6 +410,22 @@ class _AppShellState extends ConsumerState<AppShell>
     )..repeat(reverse: true);
     ref.read(studyTimerProvider);
     _loadPreferences();
+    final notifService = ref.read(plannerNotificationServiceProvider);
+    _notificationTapSub = notifService.tappedPayloads.listen((payload) {
+      if (!mounted || payload == null) return;
+      unawaited(_navigate(destination: 'weeklyMap', popToRoot: true));
+    });
+    if (notifService.isSupported) {
+      unawaited(
+        notifService.ensureInitialized().then((_) {
+          if (!mounted) return;
+          final launchPayload = notifService.consumePendingLaunchPayload();
+          if (launchPayload != null) {
+            unawaited(_navigate(destination: 'weeklyMap'));
+          }
+        }),
+      );
+    }
     if (PlatformServices.supportsBackgroundAlarms &&
         context.findAncestorStateOfType<_SessionGateState>() == null) {
       alarmMonitor = Timer.periodic(
@@ -603,7 +629,11 @@ class _AppShellState extends ConsumerState<AppShell>
     );
   }
 
-  Future<void> _navigate({AppTab? tab, String? destination}) async {
+  Future<void> _navigate({
+    AppTab? tab,
+    String? destination,
+    bool popToRoot = false,
+  }) async {
     if (changingPage) return;
     changingPage = true;
     try {
@@ -636,6 +666,9 @@ class _AppShellState extends ConsumerState<AppShell>
         await PlatformServices.setFocusMode(false);
       }
       if (mounted) {
+        if (popToRoot) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
         setState(() {
           if (tab != null) selected = tab;
           feature = destination;
@@ -650,6 +683,7 @@ class _AppShellState extends ConsumerState<AppShell>
   void dispose() {
     glow.dispose();
     alarmMonitor?.cancel();
+    _notificationTapSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

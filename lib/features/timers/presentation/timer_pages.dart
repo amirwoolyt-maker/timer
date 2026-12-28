@@ -88,11 +88,54 @@ class StudyTimerController extends Notifier<StudyTimerState> {
   Timer? _ticker;
   Future<void> _writes = Future.value();
   bool _finishing = false;
+  StreamSubscription<NotificationSettings>? _settingsSub;
+  KonkoorPlannerRepository? _settingsRepo;
+  bool? _lastBreakRemindersEnabled;
+
   @override
   StudyTimerState build() {
-    ref.onDispose(() => _ticker?.cancel());
+    ref.listen<AsyncValue<KonkoorPlannerRepository>>(
+      konkoorRepositoryProvider,
+      (_, next) {
+        final repo = next.asData?.value;
+        if (repo == null) {
+          _detachSettingsRepo();
+        } else {
+          _attachSettingsRepo(repo);
+        }
+      },
+      fireImmediately: true,
+    );
+    ref.onDispose(() {
+      _ticker?.cancel();
+      _detachSettingsRepo();
+    });
     Future.microtask(_restore);
     return const StudyTimerState();
+  }
+
+  void _attachSettingsRepo(KonkoorPlannerRepository repo) {
+    if (identical(_settingsRepo, repo)) return;
+    _detachSettingsRepo();
+    _settingsRepo = repo;
+    _settingsSub = repo.watchNotificationSettings().listen(
+      (settings) {
+        final previous = _lastBreakRemindersEnabled;
+        _lastBreakRemindersEnabled = settings.breakRemindersEnabled;
+        if (previous == settings.breakRemindersEnabled) return;
+        if (ref.mounted && state.ready && state.running && state.breakPhase) {
+          unawaited(_syncNativeAlert());
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  void _detachSettingsRepo() {
+    unawaited(_settingsSub?.cancel());
+    _settingsSub = null;
+    _settingsRepo = null;
+    _lastBreakRemindersEnabled = null;
   }
 
   Future<void> _restore() async {
@@ -161,11 +204,25 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     await _syncNativeAlert();
   }
 
+  NotificationSettings _readNotificationSettings() {
+    final repo = ref.read(konkoorRepositoryProvider).asData?.value;
+    if (repo != null) {
+      try {
+        return repo.getNotificationSettings();
+      } catch (_) {
+        // Fall back safely when Hive boxes are closed or unavailable.
+      }
+    }
+    return const NotificationSettings();
+  }
+
   Future<void> _syncNativeAlert() async {
     if (!ref.mounted || !PlatformServices.supportsBackgroundAlarms) return;
     final snapshot = state;
     final deadline = snapshot.deadline;
-    if (deadline == null) {
+    final settings = _readNotificationSettings();
+    if (deadline == null ||
+        (snapshot.breakPhase && !settings.breakRemindersEnabled)) {
       if (snapshot.sessionId.isNotEmpty) {
         await PlatformServices.cancelStudyTimer(
           snapshot.sessionId,
@@ -260,12 +317,15 @@ class StudyTimerController extends Notifier<StudyTimerState> {
 
   Future<void> start({bool focusMode = false}) async {
     if (!state.ready || state.running || _finishing) return;
+    final settings = _readNotificationSettings();
+    final effectiveFocusMode =
+        focusMode || (settings.dndFocusModeEnabled && !state.breakPhase);
     // Starting the next phase is an explicit acknowledgement of the last alarm.
     final oldAlertId = state.alertSessionId;
     state = state.copyWith(
       clock: state.clock.start(DateTime.now()),
       sessionId: state.sessionId.isEmpty ? const Uuid().v4() : state.sessionId,
-      focusMode: focusMode,
+      focusMode: effectiveFocusMode,
       alertSessionId: '',
       clearError: true,
     );
@@ -275,9 +335,13 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       await PlatformServices.cancelStudyTimer(oldAlertId);
     }
     if (!ref.mounted || !state.running) return;
-    if (focusMode && state.running) await PlatformServices.setFocusMode(true);
+    if (effectiveFocusMode && state.running) {
+      await PlatformServices.setFocusMode(true);
+    }
     if (!ref.mounted || !state.running) return;
-    if (!state.countingUp && PlatformServices.supportsBackgroundAlarms) {
+    if (!state.countingUp &&
+        PlatformServices.supportsBackgroundAlarms &&
+        (!state.breakPhase || settings.breakRemindersEnabled)) {
       await PlatformServices.requestTimerPermissions();
     }
     if (ref.mounted) await _syncNativeAlert();
@@ -371,10 +435,13 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     if (_finishing) return;
     _finishing = true;
     final snapshot = state;
+    final settings = _readNotificationSettings();
+    final allowBreakAlert =
+        !snapshot.breakPhase || settings.breakRemindersEnabled;
     state = state.copyWith(clock: StudyClock(elapsedSeconds: state.duration));
-    final nativeRinging = await PlatformServices.completeStudyTimer(
-      snapshot.sessionId,
-    );
+    final nativeRinging = allowBreakAlert
+        ? await PlatformServices.completeStudyTimer(snapshot.sessionId)
+        : false;
     if (ref.mounted && nativeRinging) {
       // The stop action must stay available even if recording this session fails.
       state = state.copyWith(alertSessionId: snapshot.sessionId);
@@ -394,12 +461,15 @@ class StudyTimerController extends Notifier<StudyTimerState> {
         sessionId: '',
         alertSessionId: nativeRinging ? snapshot.sessionId : '',
         breakPhase: !snapshot.breakPhase,
+        focusMode: false,
         cycles: snapshot.cycles + (snapshot.breakPhase ? 0 : 1),
         clearError: true,
       );
       await _persist();
-      if (!nativeRinging) unawaited(SystemSound.play(SystemSoundType.alert));
-      unawaited(HapticFeedback.mediumImpact());
+      if (allowBreakAlert) {
+        if (!nativeRinging) unawaited(SystemSound.play(SystemSoundType.alert));
+        unawaited(HapticFeedback.mediumImpact());
+      }
     } catch (_) {
       if (ref.mounted) {
         state = state.copyWith(

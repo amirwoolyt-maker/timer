@@ -14,6 +14,7 @@ import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
 import '../online/account_page.dart';
 import '../online/profile_setup_page.dart';
+import 'planner_notification_settings_card.dart';
 
 /// Compatibility alias so existing callers/tests referencing AppearancePage
 /// open the unified full-screen Settings & Theme Gallery page.
@@ -356,6 +357,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      const PlannerNotificationSettingsCard(),
+                      const SizedBox(height: 14),
                       if (onlineEnabled)
                         Card(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -402,8 +405,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           subtitle: Text(
                             english
-                                ? 'Local SQLite database • private on this device'
-                                : 'پایگاه داده SQLite محلی · داده‌ها روی دستگاه می‌ماند',
+                                ? 'Local SQLite & Hive CE databases • private on this device'
+                                : 'پایگاه داده محلی SQLite و Hive CE · داده‌ها روی دستگاه می‌ماند',
                           ),
                         ),
                       ),

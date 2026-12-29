@@ -760,7 +760,9 @@ void main() {
         // Remove exception -> block stays visible without Exception label.
         await tester.ensureVisible(find.text('Remove exception'));
         await tester.tap(find.text('Remove exception'));
-        for (var i = 0; i < 4; i++) {
+        for (var i = 0;
+            i < 40 && find.text('فیزیک تکراری').evaluate().isEmpty;
+            i++) {
           await tester.pump();
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 25)),

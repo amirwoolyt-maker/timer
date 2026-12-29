@@ -1,6 +1,36 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+class SystemAlarmSound {
+  const SystemAlarmSound({
+    required this.uri,
+    required this.title,
+    required this.category,
+  });
+
+  final String uri;
+  final String title;
+  final String category;
+}
+
+class FocusProtectionStatus {
+  const FocusProtectionStatus({
+    this.dndGranted = false,
+    this.accessibilityEnabled = false,
+    this.usageStatsGranted = false,
+    this.active = false,
+    this.essentialCount = 0,
+    this.lastBlockedApp,
+  });
+
+  final bool dndGranted;
+  final bool accessibilityEnabled;
+  final bool usageStatsGranted;
+  final bool active;
+  final int essentialCount;
+  final String? lastBlockedApp;
+}
+
 /// The native Android bridge for alarms, reminders, study timers, and focus mode.
 abstract final class PlatformServices {
   static const _channel = MethodChannel('rahyar/platform');
@@ -26,13 +56,17 @@ abstract final class PlatformServices {
     String id,
     int hour,
     int minute,
-    String label,
-  ) async =>
+    String label, {
+    bool vibrate = true,
+    bool deleteAfterFiring = false,
+  }) async =>
       await _invoke<bool>('scheduleAlarm', {
         'id': id,
         'hour': hour,
         'minute': minute,
         'label': label,
+        'vibrate': vibrate,
+        'deleteAfterFiring': deleteAfterFiring,
       }) ??
       false;
   static Future<void> cancelAlarm(String id) async =>
@@ -80,10 +114,68 @@ abstract final class PlatformServices {
       await _invoke<bool>('completeStudyTimer', {'id': id}) ?? false;
   static Future<String?> pendingStudyTimerId() =>
       _invoke<String>('pendingStudyTimerId');
-  static Future<bool> setFocusMode(bool enabled) async =>
-      await _invoke<bool>('setFocusMode', {'enabled': enabled}) ?? false;
+  static Future<bool> setFocusMode(bool enabled, {DateTime? deadline}) async =>
+      await _invoke<bool>('setFocusMode', {
+        'enabled': enabled,
+        if (deadline != null) 'deadlineMs': deadline.millisecondsSinceEpoch,
+      }) ??
+      false;
   static Future<void> requestFocusPermission() async =>
       _invoke<void>('requestFocusPermission');
+  static Future<FocusProtectionStatus> focusProtectionStatus() async {
+    final raw = await _invoke<Map<Object?, Object?>>('focusProtectionStatus');
+    if (raw == null) return const FocusProtectionStatus();
+    return FocusProtectionStatus(
+      dndGranted: raw['dndGranted'] == true,
+      accessibilityEnabled: raw['accessibilityEnabled'] == true,
+      usageStatsGranted: raw['usageStatsGranted'] == true,
+      active: raw['active'] == true,
+      essentialCount: (raw['essentialCount'] as num?)?.toInt() ?? 0,
+      lastBlockedApp: raw['lastBlockedApp'] as String?,
+    );
+  }
+
+  static Future<void> openAccessibilitySettings() async =>
+      _invoke<void>('openAccessibilitySettings');
+  static Future<void> openUsageAccessSettings() async =>
+      _invoke<void>('openUsageAccessSettings');
+  static Future<bool> launchEssentialApp(String kind) async =>
+      await _invoke<bool>('launchEssentialApp', {'kind': kind}) ?? false;
+  static Future<String?> consumeBlockedFocusApp() =>
+      _invoke<String>('consumeBlockedFocusApp');
+
+  static Future<List<SystemAlarmSound>> listSystemAlarmSounds() async {
+    final raw = await _invoke<List<Object?>>('listSystemAlarmSounds');
+    if (raw == null) return const [];
+    return [
+      for (final entry in raw)
+        if (entry is Map && entry['uri'] is String)
+          SystemAlarmSound(
+            uri: entry['uri'] as String,
+            title: (entry['title'] as String?)?.trim().isNotEmpty == true
+                ? (entry['title'] as String).trim()
+                : 'System sound',
+            category: (entry['category'] as String?) ?? 'alarm',
+          ),
+    ];
+  }
+
+  static Future<int?> setSystemAlarmSound(
+    String alarmId, {
+    required String uri,
+    required String title,
+  }) => _invoke<int>('setSystemAlarmSound', {
+    'id': alarmId,
+    'uri': uri,
+    'title': title,
+  });
+
+  static Future<bool> previewRingtoneUri(String uri) async =>
+      await _invoke<bool>('previewRingtoneUri', {'uri': uri}) ?? false;
+
+  static Future<void> stopRingtonePreview() async =>
+      _invoke<void>('stopRingtonePreview');
+
   static Future<String?> pickAlarmSound(
     String alarmId, {
     bool record = false,
@@ -105,6 +197,17 @@ abstract final class PlatformServices {
       await _invoke<bool>('setAlarmSoundStart', {
         'id': id,
         'milliseconds': milliseconds,
+      }) ??
+      false;
+  static Future<bool> setAlarmSoundRange(
+    String id, {
+    required int startMs,
+    required int endMs,
+  }) async =>
+      await _invoke<bool>('setAlarmSoundRange', {
+        'id': id,
+        'startMs': startMs,
+        'endMs': endMs,
       }) ??
       false;
   static Future<bool> scheduleTask(

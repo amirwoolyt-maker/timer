@@ -992,8 +992,14 @@ class _TasksPageState extends ConsumerState<TasksPage>
                                         ),
                                         label: Text(formatClock(due!)),
                                         onPressed: () async {
-                                          final picked = await showTimePicker(
+                                          final picked =
+                                              await showBubbleTimePicker(
                                             context: context,
+                                            english: ref.read(languageProvider),
+                                            title: _tr(
+                                              'ساعت یادآوری کار',
+                                              'Task reminder time',
+                                            ),
                                             initialTime: TimeOfDay.fromDateTime(
                                               due!,
                                             ),

@@ -29,6 +29,8 @@ class StudyTimerState {
     this.clock = const StudyClock(),
     this.workMinutes = 25,
     this.breakMinutes = 5,
+    this.workExtraSeconds = 0,
+    this.breakExtraSeconds = 0,
     this.breakPhase = false,
     this.subject = '',
     this.sessionId = '',
@@ -40,13 +42,16 @@ class StudyTimerState {
   });
   final String mode, subject, sessionId, alertSessionId;
   final StudyClock clock;
-  final int workMinutes, breakMinutes, cycles;
+  final int workMinutes, breakMinutes, workExtraSeconds, breakExtraSeconds, cycles;
   final bool breakPhase, focusMode, ready;
   final String? error;
   bool get running => clock.running;
   bool get alerting => alertSessionId.isNotEmpty;
   bool get countingUp => mode != 'pomodoro';
-  int get duration => (breakPhase ? breakMinutes : workMinutes) * 60;
+  int get workTotalSeconds => (workMinutes * 60 + workExtraSeconds).clamp(1, 86399);
+  int get breakTotalSeconds =>
+      (breakMinutes * 60 + breakExtraSeconds).clamp(1, 86399);
+  int get duration => breakPhase ? breakTotalSeconds : workTotalSeconds;
   DateTime? get deadline => countingUp || !running
       ? null
       : clock.runningSince!.add(
@@ -62,6 +67,8 @@ class StudyTimerState {
     StudyClock? clock,
     int? workMinutes,
     int? breakMinutes,
+    int? workExtraSeconds,
+    int? breakExtraSeconds,
     int? cycles,
     bool? breakPhase,
     bool? focusMode,
@@ -73,6 +80,8 @@ class StudyTimerState {
     clock: clock ?? this.clock,
     workMinutes: workMinutes ?? this.workMinutes,
     breakMinutes: breakMinutes ?? this.breakMinutes,
+    workExtraSeconds: workExtraSeconds ?? this.workExtraSeconds,
+    breakExtraSeconds: breakExtraSeconds ?? this.breakExtraSeconds,
     breakPhase: breakPhase ?? this.breakPhase,
     subject: subject ?? this.subject,
     sessionId: sessionId ?? this.sessionId,
@@ -171,8 +180,10 @@ class StudyTimerController extends Notifier<StudyTimerState> {
             elapsedSeconds: (saved['elapsed'] as int? ?? 0).clamp(0, 31536000),
             runningSince: DateTime.tryParse(saved['since'] as String? ?? ''),
           ),
-          workMinutes: (saved['work'] as int? ?? 25).clamp(1, 180),
-          breakMinutes: (saved['break'] as int? ?? 5).clamp(1, 240),
+          workMinutes: (saved['work'] as int? ?? 25).clamp(0, 1439),
+          breakMinutes: (saved['break'] as int? ?? 5).clamp(0, 1439),
+          workExtraSeconds: (saved['workSec'] as int? ?? 0).clamp(0, 59),
+          breakExtraSeconds: (saved['breakSec'] as int? ?? 0).clamp(0, 59),
           breakPhase: saved['breakPhase'] == true,
           subject: saved['subject'] as String? ?? '',
           sessionId: saved['id'] as String? ?? '',
@@ -312,6 +323,8 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       'since': snapshot.clock.runningSince?.toIso8601String(),
       'work': snapshot.workMinutes,
       'break': snapshot.breakMinutes,
+      'workSec': snapshot.workExtraSeconds,
+      'breakSec': snapshot.breakExtraSeconds,
       'breakPhase': snapshot.breakPhase,
       'subject': snapshot.subject,
       'id': snapshot.sessionId,
@@ -330,6 +343,8 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     String? mode,
     int? workMinutes,
     int? breakMinutes,
+    int? workExtraSeconds,
+    int? breakExtraSeconds,
     String? subject,
     bool? focusMode,
   }) async {
@@ -338,6 +353,8 @@ class StudyTimerController extends Notifier<StudyTimerState> {
       mode: mode,
       workMinutes: workMinutes,
       breakMinutes: breakMinutes,
+      workExtraSeconds: workExtraSeconds,
+      breakExtraSeconds: breakExtraSeconds,
       subject: subject,
       focusMode: focusMode,
       breakPhase: mode == null ? null : false,
@@ -367,7 +384,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     }
     if (!ref.mounted || !state.running) return;
     if (effectiveFocusMode && state.running) {
-      await PlatformServices.setFocusMode(true);
+      await PlatformServices.setFocusMode(true, deadline: state.deadline);
     }
     if (!ref.mounted || !state.running) return;
     if (!state.countingUp &&
@@ -624,7 +641,7 @@ class StudyTimerPage extends ConsumerWidget {
             duration: reduceMotion
                 ? Duration.zero
                 : const Duration(milliseconds: 300),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: scheme.surface,
               borderRadius: BorderRadius.circular(24),
@@ -644,8 +661,22 @@ class StudyTimerPage extends ConsumerWidget {
                 ),
               ],
             ),
-            child: Column(
+            child: Stack(
               children: [
+                Positioned.fill(
+                  child: BubbleMetaballField(
+                    borderRadius: BorderRadius.circular(24),
+                    intensity: state.running ? 1.05 : 0.78,
+                    seed: focusOnly ? 7 : 2,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  child: Column(
+                    children: [
                 MiniCapsuleBadge(
                   label: state.breakPhase
                       ? tr('زمان استراحت', 'Break time')
@@ -659,8 +690,7 @@ class StudyTimerPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 10),
                 SizedBox(
-                  width: 176,
-                  height: 176,
+                  height: 170,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -669,7 +699,9 @@ class StudyTimerPage extends ConsumerWidget {
                           color: primary,
                           reduceMotion: reduceMotion,
                         ),
-                      Positioned.fill(
+                      SizedBox(
+                        width: 168,
+                        height: 168,
                         child: CustomPaint(
                           painter: _TimerRingPainter(
                             progress: progress,
@@ -679,27 +711,24 @@ class StudyTimerPage extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                      Semantics(
+                        label: timeText,
+                        button: !locked && state.mode == 'pomodoro',
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: AnimatedSwitcher(
-                              duration: reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 220),
-                              transitionBuilder: (child, anim) =>
-                                  FadeTransition(opacity: anim, child: child),
-                              child: Text(
-                                timeText,
-                                key: const Key('timer-display'),
-                                style: const TextStyle(
-                                  fontSize: 44,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 2,
-                                ),
-                              ),
+                            child: _BubbleTimerDigits(
+                              key: const Key('timer-display'),
+                              seconds: seconds,
+                              english: english,
+                              onTapEdit: !locked && state.mode == 'pomodoro'
+                                  ? () => _pickBubbleTimerDuration(
+                                        context,
+                                        ref,
+                                        isBreak: state.breakPhase,
+                                      )
+                                  : null,
                             ),
                           ),
                         ),
@@ -707,6 +736,18 @@ class StudyTimerPage extends ConsumerWidget {
                     ],
                   ),
                 ),
+                if (!locked && state.mode == 'pomodoro')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    child: Text(
+                      tr(
+                        'برای تغییر دستی ساعت، دقیقه یا ثانیه روی حباب عدد بزن.',
+                        'Tap a bubble number to edit hour, min, or sec.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 10.5, color: muted),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -823,6 +864,9 @@ class StudyTimerPage extends ConsumerWidget {
                       style: TextStyle(color: AppColors.redOf(context)),
                     ),
                   ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -857,12 +901,17 @@ class StudyTimerPage extends ConsumerWidget {
                 for (final minutes in [15, 25, 45, 60])
                   AnimatedCapsule(
                     label: '${digits(minutes)} ${tr('دقیقه', 'min')}',
-                    selected: state.workMinutes == minutes,
+                    selected:
+                        state.workMinutes == minutes &&
+                        state.workExtraSeconds == 0,
                     enabled: !locked,
                     compact: true,
                     onTap: locked
                         ? null
-                        : () => controller.configure(workMinutes: minutes),
+                        : () => controller.configure(
+                            workMinutes: minutes,
+                            workExtraSeconds: 0,
+                          ),
                   ),
               ],
             ),
@@ -931,23 +980,17 @@ class StudyTimerPage extends ConsumerWidget {
               ),
             ],
           ),
-          if (focusOnly && PlatformServices.supportsBackgroundAlarms)
-            OutlinedButton.icon(
-              onPressed: () async {
-                await PlatformServices.requestFocusPermission();
-              },
-              icon: const Icon(Icons.notifications_off_outlined, size: 18),
-              label: Text(
-                tr('دسترسی حالت مزاحم نشوید', 'Do Not Disturb permission'),
-              ),
-            ),
+          if (focusOnly) ...[
+            const SizedBox(height: 12),
+            _FocusProtectionCard(english: english),
+          ],
           if (focusOnly)
             Padding(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.only(top: 10),
               child: Text(
                 tr(
-                  'برای خروج از جلسهٔ فعال، تأیید لازم است. برای سکوت اعلان‌های سیستم از حالت مزاحم نشوید دستگاه استفاده کن.',
-                  'Leaving an active focus session requires confirmation. Use your device’s Do Not Disturb setting for system notifications.',
+                  'برای خروج از جلسهٔ فعال، تأیید لازم است. تنها برنامه‌های ضروری (تماس، پیامک، دوربین و راهیار) در حالت تمرکز مجاز هستند.',
+                  'Leaving an active focus session requires confirmation. Only essential apps (Phone, SMS, Camera, and Rahyar) remain allowed during Focus Mode.',
                 ),
                 style: TextStyle(color: muted, fontSize: 11),
               ),
@@ -1102,64 +1145,148 @@ class StudyTimerPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _pickBubbleTimerDuration(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool isBreak,
+  }) async {
+    final english = ref.read(languageProvider);
+    final state = ref.read(studyTimerProvider);
+    final initial = Duration(
+      seconds: isBreak ? state.breakTotalSeconds : state.workTotalSeconds,
+    );
+    final picked = await showBubbleDurationPicker(
+      context: context,
+      english: english,
+      title: isBreak
+          ? (english ? 'Break duration' : 'زمان استراحت')
+          : (english ? 'Study duration' : 'زمان مطالعه'),
+      initialDuration: initial,
+    );
+    if (picked == null) return;
+    final total = picked.inSeconds.clamp(1, 86399);
+    final mins = total ~/ 60;
+    final secs = total % 60;
+    await ref.read(studyTimerProvider.notifier).configure(
+      workMinutes: isBreak ? null : mins,
+      workExtraSeconds: isBreak ? null : secs,
+      breakMinutes: isBreak ? mins : null,
+      breakExtraSeconds: isBreak ? secs : null,
+    );
+  }
+
   Future<void> _settings(BuildContext context, WidgetRef ref) async {
     final english = ref.read(languageProvider);
     final state = ref.read(studyTimerProvider);
-    var work = state.workMinutes.toDouble(),
-        rest = state.breakMinutes.toDouble();
-    final saved = await showDialog<bool>(
+    var workSeconds = state.workTotalSeconds;
+    var breakSeconds = state.breakTotalSeconds;
+    final saved = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text(english ? 'Custom duration' : 'زمان دلخواه'),
-          content: SingleChildScrollView(
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final scheme = Theme.of(ctx).colorScheme;
+          String fmt(int totalSec) {
+            final h = totalSec ~/ 3600;
+            final m = (totalSec % 3600) ~/ 60;
+            final s = totalSec % 60;
+            final raw =
+                '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+            return english ? raw : faDigits(raw);
+          }
+
+          return BubbleClockSheetFrame(
+            title: english ? 'Custom duration' : 'زمان دلخواه مطالعه و استراحت',
+            subtitle: english
+                ? 'Tap a row to adjust with bubble wheels'
+                : 'برای تنظیم با ساعت حبابی روی هر ردیف بزن',
+            english: english,
+            seed: 5,
+            onCancel: () => Navigator.pop(ctx),
+            onConfirm: () => Navigator.pop(ctx, true),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  english
-                      ? 'Study: ${work.round()} min'
-                      : 'مطالعه: ${faDigits(work.round())} دقیقه',
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  tileColor: scheme.surfaceContainerHigh.withValues(alpha: 0.9),
+                  leading: Icon(Icons.menu_book_rounded, color: scheme.primary),
+                  title: Text(english ? 'Study time' : 'مدت مطالعه'),
+                  trailing: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      fmt(workSeconds),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showBubbleDurationPicker(
+                      context: ctx,
+                      english: english,
+                      title: english ? 'Study duration' : 'زمان مطالعه',
+                      initialDuration: Duration(seconds: workSeconds),
+                    );
+                    if (picked != null && ctx.mounted) {
+                      setSheet(
+                        () => workSeconds = picked.inSeconds.clamp(1, 86399),
+                      );
+                    }
+                  },
                 ),
-                Slider(
-                  value: work,
-                  min: 1,
-                  max: 180,
-                  divisions: 179,
-                  onChanged: (v) => setDialog(() => work = v),
-                ),
-                Text(
-                  english
-                      ? 'Break: ${rest.round()} min'
-                      : 'استراحت: ${faDigits(rest.round())} دقیقه',
-                ),
-                Slider(
-                  value: rest,
-                  min: 1,
-                  max: 60,
-                  divisions: 59,
-                  onChanged: (v) => setDialog(() => rest = v),
+                const SizedBox(height: 10),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  tileColor: scheme.surfaceContainerHigh.withValues(alpha: 0.9),
+                  leading: Icon(Icons.coffee_rounded, color: scheme.tertiary),
+                  title: Text(english ? 'Break time' : 'مدت استراحت'),
+                  trailing: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      fmt(breakSeconds),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showBubbleDurationPicker(
+                      context: ctx,
+                      english: english,
+                      title: english ? 'Break duration' : 'زمان استراحت',
+                      initialDuration: Duration(seconds: breakSeconds),
+                    );
+                    if (picked != null && ctx.mounted) {
+                      setSheet(
+                        () => breakSeconds = picked.inSeconds.clamp(1, 86399),
+                      );
+                    }
+                  },
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(english ? 'Cancel' : 'انصراف'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(english ? 'Save' : 'ذخیره'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     if (saved == true) {
-      await ref
-          .read(studyTimerProvider.notifier)
-          .configure(workMinutes: work.round(), breakMinutes: rest.round());
+      await ref.read(studyTimerProvider.notifier).configure(
+        workMinutes: workSeconds ~/ 60,
+        workExtraSeconds: workSeconds % 60,
+        breakMinutes: breakSeconds ~/ 60,
+        breakExtraSeconds: breakSeconds % 60,
+      );
     }
   }
 }
@@ -1214,6 +1341,351 @@ class FocusModePage extends ConsumerWidget {
     },
     child: const StudyTimerPage(focusOnly: true),
   );
+}
+
+class _BubbleTimerDigits extends StatelessWidget {
+  const _BubbleTimerDigits({
+    required this.seconds,
+    required this.english,
+    this.onTapEdit,
+    super.key,
+  });
+
+  final int seconds;
+  final bool english;
+  final VoidCallback? onTapEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = seconds.clamp(0, 359999);
+    final h = safe ~/ 3600;
+    final m = (safe % 3600) ~/ 60;
+    final s = safe % 60;
+    final showHours = h > 0;
+    final capW = showHours ? 48.0 : 58.0;
+    final capH = showHours ? 46.0 : 54.0;
+    final fontSize = showHours ? 22.0 : 28.0;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showHours) ...[
+          BubbleDigitCapsule(
+            value: h.clamp(0, 23),
+            max: 23,
+            english: english,
+            width: capW,
+            height: capH,
+            fontSize: fontSize,
+            onTap: onTapEdit,
+          ),
+          _colon(primary, fontSize),
+        ],
+        BubbleDigitCapsule(
+          value: m,
+          max: 59,
+          english: english,
+          width: capW,
+          height: capH,
+          fontSize: fontSize,
+          onTap: onTapEdit,
+        ),
+        _colon(primary, fontSize),
+        BubbleDigitCapsule(
+          value: s,
+          max: 59,
+          english: english,
+          width: capW,
+          height: capH,
+          fontSize: fontSize,
+          onTap: onTapEdit,
+        ),
+      ],
+    );
+  }
+
+  Widget _colon(Color color, double fontSize) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    child: Text(
+      ':',
+      style: TextStyle(
+        fontSize: fontSize,
+        fontWeight: FontWeight.w800,
+        color: color,
+      ),
+    ),
+  );
+}
+
+class _FocusProtectionCard extends StatefulWidget {
+  const _FocusProtectionCard({required this.english});
+  final bool english;
+
+  @override
+  State<_FocusProtectionCard> createState() => _FocusProtectionCardState();
+}
+
+class _FocusProtectionCardState extends State<_FocusProtectionCard>
+    with WidgetsBindingObserver {
+  FocusProtectionStatus _status = const FocusProtectionStatus();
+  String? _blockedAppName;
+
+  String tr(String fa, String en) => widget.english ? en : fa;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshStatus();
+    }
+  }
+
+  Future<void> _refreshStatus() async {
+    if (!PlatformServices.supportsBackgroundAlarms) return;
+    final status = await PlatformServices.focusProtectionStatus();
+    final blocked = await PlatformServices.consumeBlockedFocusApp();
+    if (!mounted) return;
+    setState(() {
+      _status = status;
+      if (blocked != null && blocked.isNotEmpty) {
+        _blockedAppName = blocked;
+      }
+    });
+  }
+
+  Future<void> _requestAccessibilityWithDisclosure() async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          tr(
+            'فعال‌سازی مسدودسازی بدون روت',
+            'Enable no-root app blocking',
+          ),
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            tr(
+              'برای محدود کردن سایر برنامه‌ها در حالت تمرکز بدون نیاز به روت، راهیار از سرویس دسترسی اندروید (AccessibilityService) استفاده می‌کند.\n\n'
+                  '• تنها نام برنامهٔ بازشده بررسی می‌شود؛ هیچ متن، رمز یا محتوای صفحه‌ای خوانده نمی‌شود.\n'
+                  '• فقط برنامه‌های ضروری (تماس، پیامک، دوربین و راهیار) مجاز هستند.\n'
+                  '• در اندروید ۱۳ به بالا، در صورت نصب مستقیم APK، ابتدا در تنظیمات برنامه گزینهٔ Allow restricted settings را فعال کن.',
+              'To restrict other apps during Focus Mode without root, Rahyar uses Android AccessibilityService.\n\n'
+                  '• Only the opened app package name is checked; no screen content, text, or passwords are ever read.\n'
+                  '• Only essential apps (Phone, SMS, Camera, and Rahyar) remain allowed.\n'
+                  '• On Android 13+ sideloaded APKs, enable "Allow restricted settings" in App Info first.',
+            ),
+            style: const TextStyle(height: 1.65, fontSize: 13),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr('انصراف', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('باز کردن تنظیمات', 'Open settings')),
+          ),
+        ],
+      ),
+    );
+    if (proceed == true) {
+      await PlatformServices.openAccessibilitySettings();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = AppColors.mutedOf(context);
+    final danger = AppColors.redOf(context);
+    final primary = scheme.primary;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: primary.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.shield_outlined, color: primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  tr(
+                    'مسدودسازی برنامه‌های غیرضروری (بدون روت)',
+                    'Essential-only app blocker (no root)',
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: tr('به‌روزرسانی وضعیت', 'Refresh status'),
+                onPressed: _refreshStatus,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ],
+          ),
+          if (_blockedAppName != null) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: danger.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                tr(
+                  'برنامهٔ «$_blockedAppName» در حالت تمرکز مسدود است. فقط تماس، پیامک، دوربین و راهیار مجازند.',
+                  '$_blockedAppName is blocked during Focus Mode. Only Phone, SMS, Camera, and Rahyar are allowed.',
+                ),
+                style: TextStyle(fontSize: 11.5, color: danger),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          _StatusBadgeRow(
+            title: tr('سرویس مسدودسازی (Accessibility)', 'App blocker service'),
+            active: _status.accessibilityEnabled,
+            english: widget.english,
+            onAction: PlatformServices.supportsBackgroundAlarms
+                ? _requestAccessibilityWithDisclosure
+                : null,
+          ),
+          const SizedBox(height: 6),
+          _StatusBadgeRow(
+            title: tr('حالت مزاحم نشوید (DND)', 'Do Not Disturb'),
+            active: _status.dndGranted,
+            english: widget.english,
+            onAction: PlatformServices.supportsBackgroundAlarms
+                ? PlatformServices.requestFocusPermission
+                : null,
+          ),
+          const SizedBox(height: 6),
+          _StatusBadgeRow(
+            title: tr(
+              'آمار استفاده (اختیاری · UsageStats)',
+              'Usage access (optional)',
+            ),
+            active: _status.usageStatsGranted,
+            english: widget.english,
+            onAction: PlatformServices.supportsBackgroundAlarms
+                ? PlatformServices.openUsageAccessSettings
+                : null,
+          ),
+          if (PlatformServices.supportsBackgroundAlarms) ...[
+            const SizedBox(height: 10),
+            Text(
+              tr(
+                'دسترسی سریع به برنامه‌های مجاز:',
+                'Allowed essential apps:',
+              ),
+              style: TextStyle(fontSize: 11, color: muted),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => PlatformServices.launchEssentialApp('dialer'),
+                  icon: const Icon(Icons.call_outlined, size: 16),
+                  label: Text(tr('تماس', 'Phone')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => PlatformServices.launchEssentialApp('sms'),
+                  icon: const Icon(Icons.sms_outlined, size: 16),
+                  label: Text(tr('پیامک', 'SMS')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => PlatformServices.launchEssentialApp('camera'),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                  label: Text(tr('دوربین', 'Camera')),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusBadgeRow extends StatelessWidget {
+  const _StatusBadgeRow({
+    required this.title,
+    required this.active,
+    required this.english,
+    this.onAction,
+  });
+
+  final String title;
+  final bool active;
+  final bool english;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active
+        ? Theme.of(context).colorScheme.primary
+        : AppColors.amberOf(context);
+    return Row(
+      children: [
+        Icon(
+          active ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+          size: 18,
+          color: color,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (onAction != null && !active)
+          TextButton(
+            onPressed: onAction,
+            child: Text(english ? 'Enable' : 'فعال‌سازی'),
+          )
+        else
+          Text(
+            active
+                ? (english ? 'Active' : 'فعال')
+                : (english ? 'Android only' : 'مخصوص اندروید'),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _FocusPulseAura extends StatefulWidget {

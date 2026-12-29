@@ -3535,6 +3535,7 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
   Future<void> _schedule(Alarm alarm, bool enabled) async {
     final db = ref.read(databaseProvider);
     try {
+      final meta = await AlarmMeta.load(db, alarm.id);
       if (enabled) {
         if (PlatformServices.supportsBackgroundAlarms) {
           final permissions = await PlatformServices.requestAlarmPermissions();
@@ -3546,6 +3547,8 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
             alarm.hour,
             alarm.minute,
             alarm.label,
+            vibrate: meta.vibrate,
+            deleteAfterFiring: meta.deleteAfterFiring,
           );
           if (!scheduled) throw StateError('The alarm could not be scheduled.');
         }
@@ -3576,99 +3579,29 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
       _toolNotice(context, 'حداکثر پنج آلارم می‌توانی داشته باشی.');
       return;
     }
-    final label = TextEditingController(text: 'آلارم صبحگاهی');
-    var selected = const TimeOfDay(hour: 7, minute: 0);
-    var level = 'آسان';
+    final english = ref.read(languageProvider);
     final easyOnly = _easyOnly();
-    final formKey = GlobalKey<FormState>();
-    final saved = await showDialog<bool>(
+    final draftId = const Uuid().v4();
+    final result = await showAlarmEditorSheet(
       context: context,
-      builder: (ctx) => _DialogControllers(
-        controllers: [label],
-        child: StatefulBuilder(
-          builder: (ctx, update) => AlertDialog(
-          title: const Text('آلارم جدید'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: label,
-                    maxLength: 100,
-                    decoration: const InputDecoration(
-                      labelText: 'عنوان',
-                      counterText: '',
-                    ),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'عنوان را وارد کن.'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final time = await showTimePicker(
-                        context: ctx,
-                        initialTime: selected,
-                      );
-                      if (time != null) update(() => selected = time);
-                    },
-                    icon: const Icon(Icons.schedule),
-                    label: Text(
-                      '${faDigits(selected.hour.toString().padLeft(2, '0'))}:${faDigits(selected.minute.toString().padLeft(2, '0'))}',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    menuMaxHeight: 300,
-                    initialValue: level,
-                    items: (easyOnly ? ['آسان'] : ['آسان', 'متوسط', 'سخت'])
-                        .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                        .toList(),
-                    decoration: const InputDecoration(labelText: 'سطح چالش'),
-                    onChanged: (value) {
-                      if (value != null) update(() => level = value);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    easyOnly
-                        ? 'برای پایه نهم و پایین‌تر، فقط ضرب و تقسیم ساده فعال است.'
-                        : 'آسان: ضرب و تقسیم · متوسط: توان و معادله · سخت: مثلثات و ریشه',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.mutedOf(ctx),
-                      height: 1.8,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('انصراف'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
-                },
-                child: const Text('ذخیره'),
-              ),
-            ],
-          ),
-        ),
-      ),
+      alarmId: draftId,
+      isNew: true,
+      initialHour: 7,
+      initialMinute: 0,
+      initialLabel: english ? 'Morning alarm' : 'آلارم صبحگاهی',
+      initialLevel: 'آسان',
+      enabled: true,
+      easyOnly: easyOnly,
+      initialMeta: const AlarmMeta(),
+      english: english,
     );
-    final title = label.text.trim();
-    if (saved != true || !mounted) return;
-    final id = const Uuid().v4();
+    if (result == null || !mounted) return;
     var inserted = false;
     try {
       if (PlatformServices.supportsBackgroundAlarms &&
           !await PlatformServices.requestAlarmPermissions()) {
+        if (!mounted) return;
+        await PlatformServices.resetAlarmSound(draftId);
         if (!mounted) return;
         _toolNotice(
           context,
@@ -3676,24 +3609,29 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
         );
         return;
       }
-      await db
-          .into(db.alarms)
-          .insert(
-            AlarmsCompanion.insert(
-              id: id,
-              label: title,
-              hour: selected.hour,
-              minute: selected.minute,
-              challengeLevel: Value(level),
-            ),
-          );
+      await db.transaction(() async {
+        await db
+            .into(db.alarms)
+            .insert(
+              AlarmsCompanion.insert(
+                id: draftId,
+                label: result.label,
+                hour: result.hour,
+                minute: result.minute,
+                challengeLevel: Value(result.challengeLevel),
+              ),
+            );
+        await AlarmMeta.save(db, draftId, result.meta);
+      });
       inserted = true;
       if (PlatformServices.supportsBackgroundAlarms) {
         final scheduled = await PlatformServices.scheduleAlarm(
-          id,
-          selected.hour,
-          selected.minute,
-          title,
+          draftId,
+          result.hour,
+          result.minute,
+          result.label,
+          vibrate: result.meta.vibrate,
+          deleteAfterFiring: result.meta.deleteAfterFiring,
         );
         if (!scheduled) throw StateError('The alarm could not be scheduled.');
       }
@@ -3701,20 +3639,83 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
         _toolNotice(
           context,
           PlatformServices.supportsBackgroundAlarms
-              ? 'آلارم روزانه ذخیره و زمان‌بندی شد.'
+              ? (result.meta.deleteAfterFiring
+                    ? 'آلارم یکبار مصرف ذخیره و زمان‌بندی شد (پس از حل ریاضی حذف می‌شود).'
+                    : 'آلارم روزانه ذخیره و زمان‌بندی شد.')
               : 'آلارم ذخیره شد؛ در این دستگاه فقط هنگام باز بودن برنامه بررسی می‌شود.',
         );
       }
     } catch (_) {
       if (inserted) {
-        await (db.delete(db.alarms)..where((r) => r.id.equals(id))).go();
+        await db.transaction(() async {
+          await (db.delete(db.alarms)..where((r) => r.id.equals(draftId))).go();
+          await AlarmMeta.remove(db, draftId);
+        });
       }
-      await PlatformServices.cancelAlarm(id);
+      await PlatformServices.cancelAlarm(draftId);
       if (mounted) {
         _toolNotice(
           context,
           'ذخیره یا زمان‌بندی آلارم ممکن نشد؛ مجوزهای دستگاه را بررسی کن.',
         );
+      }
+    }
+  }
+
+  Future<void> _edit(Alarm alarm, AlarmMeta currentMeta) async {
+    final english = ref.read(languageProvider);
+    final easyOnly = _easyOnly();
+    final result = await showAlarmEditorSheet(
+      context: context,
+      alarmId: alarm.id,
+      isNew: false,
+      initialHour: alarm.hour,
+      initialMinute: alarm.minute,
+      initialLabel: alarm.label,
+      initialLevel: alarm.challengeLevel,
+      enabled: alarm.enabled,
+      easyOnly: easyOnly,
+      initialMeta: currentMeta,
+      english: english,
+    );
+    if (result == null || !mounted) return;
+    final db = ref.read(databaseProvider);
+    try {
+      await db.transaction(() async {
+        await (db.update(db.alarms)..where((r) => r.id.equals(alarm.id))).write(
+          AlarmsCompanion(
+            label: Value(result.label),
+            hour: Value(result.hour),
+            minute: Value(result.minute),
+            challengeLevel: Value(result.challengeLevel),
+          ),
+        );
+        await AlarmMeta.save(db, alarm.id, result.meta);
+      });
+      _handledInSession.removeWhere((k) => k.startsWith('${alarm.id}:'));
+      if (alarm.enabled && PlatformServices.supportsBackgroundAlarms) {
+        final scheduled = await PlatformServices.scheduleAlarm(
+          alarm.id,
+          result.hour,
+          result.minute,
+          result.label,
+          vibrate: result.meta.vibrate,
+          deleteAfterFiring: result.meta.deleteAfterFiring,
+        );
+        if (!scheduled && mounted) {
+          _toolNotice(
+            context,
+            'تغییرات ذخیره شد؛ برای زمان‌بندی مجدد مجوز آلارم دقیق را بررسی کن.',
+          );
+          return;
+        }
+      }
+      if (mounted) {
+        _toolNotice(context, 'تنظیمات آلارم به‌روزرسانی شد.');
+      }
+    } catch (_) {
+      if (mounted) {
+        _toolNotice(context, 'ذخیرهٔ تغییرات آلارم ممکن نشد.');
       }
     }
   }
@@ -3942,197 +3943,55 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
     if (solved == true) {
       final db = ref.read(databaseProvider);
       await db.savePreference(cooldownKey, '');
-      await (db.update(db.alarms)..where((r) => r.id.equals(alarm.id))).write(
-        const AlarmsCompanion(wrongAttempts: Value(0)),
-      );
-      await PlatformServices.stopAlarm(alarm.id);
-      if (mounted) {
-        _toolNotice(
-          context,
-          test ? 'آزمایش موفق بود.' : 'آفرین! زنگ خاموش شد.',
+      final meta = await AlarmMeta.load(db, alarm.id);
+      if (!test && meta.deleteAfterFiring) {
+        await PlatformServices.cancelAlarm(alarm.id);
+        _handledInSession.removeWhere((k) => k.startsWith('${alarm.id}:'));
+        await db.transaction(() async {
+          await (db.delete(db.alarms)..where((r) => r.id.equals(alarm.id))).go();
+          await AlarmMeta.remove(db, alarm.id);
+          await CloudSyncService.recordTombstone(db, 'alarms', alarm.id);
+        });
+        if (mounted) {
+          _toolNotice(
+            context,
+            'آفرین! چالش حل شد و آلارم طبق تنظیمات حذف شد.',
+          );
+        }
+      } else {
+        await (db.update(db.alarms)..where((r) => r.id.equals(alarm.id))).write(
+          const AlarmsCompanion(wrongAttempts: Value(0)),
         );
+        await PlatformServices.stopAlarm(alarm.id);
+        if (mounted) {
+          _toolNotice(
+            context,
+            test ? 'آزمایش موفق بود.' : 'آفرین! زنگ خاموش شد.',
+          );
+        }
       }
     }
   }
 
-  String _alarmDurationLabel(int milliseconds) {
-    final seconds = (milliseconds / 1000).floor().clamp(0, 1 << 31);
-    final minutes = seconds ~/ 60;
-    final remainder = seconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${remainder.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _pickAlarmSound(Alarm alarm, {required bool record}) async {
-    if (!PlatformServices.supportsBackgroundAlarms) {
-      _toolNotice(context, 'انتخاب و ضبط صدای زنگ در اندروید در دسترس است.');
-      return;
-    }
-    var editingSound = false;
-    var committed = false;
-    try {
-      final sound = await PlatformServices.pickAlarmSound(
-        alarm.id,
-        record: record,
+  Future<void> _openAlarmSoundPicker(Alarm alarm, AlarmMeta meta) async {
+    final english = ref.read(languageProvider);
+    final selection = await showAlarmSoundPickerSheet(
+      context: context,
+      alarmId: alarm.id,
+      currentMeta: meta,
+      english: english,
+    );
+    if (selection == null || !mounted) return;
+    final updated = selection.applyTo(meta);
+    final db = ref.read(databaseProvider);
+    await AlarmMeta.save(db, alarm.id, updated);
+    if (mounted) {
+      _toolNotice(
+        context,
+        updated.hasCustomTrim
+            ? 'بازهٔ ${formatAlarmClipTime(updated.soundStartMs)} تا ${formatAlarmClipTime(updated.soundEndMs)} ذخیره شد.'
+            : 'صدای «${updated.displaySoundTitle(english: english)}» ذخیره شد.',
       );
-      editingSound = sound != null;
-      if (sound == null || !mounted) {
-        if (mounted) {
-          _toolNotice(
-            context,
-            'صدایی انتخاب نشد؛ برنامهٔ فایل یا ضبط صدای دستگاه را بررسی کن.',
-          );
-        }
-        return;
-      }
-      final duration = await PlatformServices.alarmSoundDuration(alarm.id);
-      if (duration == null || duration <= 0) {
-        if (mounted) {
-          _toolNotice(
-            context,
-            'مدت فایل خوانده نشد؛ فایل صوتی دیگری انتخاب کن.',
-          );
-        }
-        return;
-      }
-      if (!mounted) return;
-      final maxStartSeconds = ((duration - 30000).clamp(0, duration) ~/ 1000);
-      var startSeconds = 0;
-      String? previewStatus;
-      final selectedStart = await showDialog<int>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, update) => AlertDialog(
-            title: const Text('بازهٔ ۳۰ثانیه‌ای صدای زنگ'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('مدت فایل: ${_alarmDurationLabel(duration)}'),
-                  const SizedBox(height: 10),
-                  Text(
-                    maxStartSeconds == 0
-                        ? 'این فایل کوتاه‌تر از ۳۰ ثانیه است و کامل تکرار می‌شود.'
-                        : 'شروع پخش: ${_alarmDurationLabel(startSeconds * 1000)} تا ${_alarmDurationLabel((startSeconds + 30) * 1000)}',
-                    textAlign: TextAlign.center,
-                  ),
-                  Slider(
-                    key: const Key('alarm-clip-start'),
-                    value: startSeconds.toDouble(),
-                    min: 0,
-                    max: maxStartSeconds.toDouble(),
-                    divisions: maxStartSeconds > 0 ? maxStartSeconds : null,
-                    label: _alarmDurationLabel(startSeconds * 1000),
-                    onChanged: maxStartSeconds == 0
-                        ? null
-                        : (value) => update(() => startSeconds = value.round()),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final saved = await PlatformServices.setAlarmSoundStart(
-                        alarm.id,
-                        startSeconds * 1000,
-                      );
-                      if (!dialogContext.mounted) return;
-                      if (!saved) {
-                        update(
-                          () => previewStatus = 'ذخیرهٔ نقطهٔ شروع ممکن نشد.',
-                        );
-                        return;
-                      }
-                      final started = await PlatformServices.startAlarmPreview(
-                        alarm.id,
-                      );
-                      if (!dialogContext.mounted) {
-                        await PlatformServices.stopAlarmPreview(alarm.id);
-                        return;
-                      }
-                      if (!started) {
-                        update(
-                          () => previewStatus =
-                              'پیش‌نمایش شروع نشد؛ اگر زنگی فعال است، اول آن را حل کن.',
-                        );
-                        return;
-                      }
-                      update(
-                        () =>
-                            previewStatus = 'پیش‌نمایش تا ۳۰ ثانیه پخش می‌شود.',
-                      );
-                      await Future<void>.delayed(
-                        const Duration(milliseconds: 500),
-                      );
-                      final error = await PlatformServices.pendingAlarmError();
-                      if (!dialogContext.mounted) return;
-                      if (error != null && error.isNotEmpty) {
-                        update(
-                          () => previewStatus = 'پخش صدا ناموفق بود: $error',
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('پیش‌نمایش این بازه'),
-                  ),
-                  if (previewStatus != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      previewStatus!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color:
-                            previewStatus!.contains('ناموفق') ||
-                                previewStatus!.contains('نشد')
-                            ? AppColors.redOf(dialogContext)
-                            : AppColors.mutedOf(dialogContext),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('انصراف'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, startSeconds),
-                child: const Text('ذخیرهٔ بازه'),
-              ),
-            ],
-          ),
-        ),
-      );
-      await PlatformServices.stopAlarmPreview(alarm.id);
-      if (selectedStart == null || !mounted) return;
-      final saved = await PlatformServices.setAlarmSoundStart(
-        alarm.id,
-        selectedStart * 1000,
-      );
-      if (saved) {
-        committed = await PlatformServices.finishAlarmSoundEdit(
-          alarm.id,
-          commit: true,
-        );
-      }
-      if (mounted) {
-        _toolNotice(
-          context,
-          committed
-              ? 'بازهٔ ${_alarmDurationLabel(selectedStart * 1000)} تا ${_alarmDurationLabel(((selectedStart + 30) * 1000).clamp(0, duration))} ذخیره شد.'
-              : 'ذخیرهٔ بازهٔ صدا ممکن نشد؛ فایل را دوباره انتخاب کن.',
-        );
-      }
-    } catch (_) {
-      await PlatformServices.stopAlarmPreview(alarm.id);
-      if (mounted) {
-        _toolNotice(context, 'فایل صدا آماده نشد؛ فایل دیگری را امتحان کن.');
-      }
-    } finally {
-      await PlatformServices.stopAlarmPreview(alarm.id);
-      if (editingSound && !committed) {
-        await PlatformServices.finishAlarmSoundEdit(alarm.id, commit: false);
-      }
     }
   }
 
@@ -4179,140 +4038,188 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                       subtitle: 'دکمهٔ بالا را بزن و زمان و چالش را انتخاب کن.',
                       color: AppColors.amberOf(context),
                     ),
-                  ...rows.map(
-                    (alarm) => _ToolPanel(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.alarm,
-                                color: AppColors.amberOf(context),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${faDigits(alarm.hour.toString().padLeft(2, '0'))}:${faDigits(alarm.minute.toString().padLeft(2, '0'))}',
-                                      style: const TextStyle(
-                                        fontSize: 25,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    Text(
-                                      alarm.label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ],
+                  ...rows.map((alarm) {
+                    final prefsList = prefsState.maybeWhen(
+                      data: (p) => p,
+                      orElse: () => const <AppPreference>[],
+                    );
+                    final meta = AlarmMeta.fromPreferences(prefsList, alarm.id);
+                    final english = ref.read(languageProvider);
+                    return _ToolPanel(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _edit(alarm, meta),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.alarm,
+                                  color: AppColors.amberOf(context),
                                 ),
-                              ),
-                              Switch.adaptive(
-                                value: alarm.enabled,
-                                onChanged: (enabled) =>
-                                    _schedule(alarm, enabled),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            'هر روز · چالش ${_easyOnly() ? 'آسان' : alarm.challengeLevel}',
-                            style: TextStyle(
-                              color: AppColors.mutedOf(context),
-                              fontSize: 11,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Directionality(
+                                        textDirection: TextDirection.ltr,
+                                        child: Text(
+                                          '${faDigits(alarm.hour.toString().padLeft(2, '0'))}:${faDigits(alarm.minute.toString().padLeft(2, '0'))}',
+                                          style: const TextStyle(
+                                            fontSize: 25,
+                                            fontWeight: FontWeight.bold,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        alarm.label,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Switch.adaptive(
+                                  value: alarm.enabled,
+                                  onChanged: (enabled) =>
+                                      _schedule(alarm, enabled),
+                                ),
+                              ],
                             ),
-                          ),
-                          Row(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () => _challenge(alarm, test: true),
-                                icon: const Icon(Icons.play_arrow, size: 17),
-                                label: const Text('آزمایش چالش'),
-                              ),
-                              const Spacer(),
-                              PopupMenuButton<String>(
-                                tooltip: 'صدای زنگ',
-                                icon: const Icon(
-                                  Icons.music_note_outlined,
-                                  size: 19,
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  '${meta.deleteAfterFiring ? 'یکبار · حذف پس از حل' : 'هر روز'} · چالش ${_easyOnly() ? 'آسان' : alarm.challengeLevel}',
+                                  style: TextStyle(
+                                    color: AppColors.mutedOf(context),
+                                    fontSize: 11,
+                                  ),
                                 ),
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                    value: 'file',
-                                    child: Text('انتخاب صدای دلخواه'),
+                                Text(
+                                  '· ${meta.vibrate ? 'لرزش فعال' : 'بی‌لرزش'}',
+                                  style: TextStyle(
+                                    color: AppColors.mutedOf(context),
+                                    fontSize: 11,
                                   ),
-                                  PopupMenuItem(
-                                    value: 'record',
-                                    child: Text('ضبط ویس'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'صدا: ${meta.displaySoundTitle(english: english)}${meta.hasCustomTrim ? ' (${formatAlarmClipTime(meta.soundStartMs)}–${formatAlarmClipTime(meta.soundEndMs)})' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.mutedOf(context),
+                                fontSize: 11,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: TextButton.icon(
+                                    onPressed: () =>
+                                        _challenge(alarm, test: true),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.play_arrow,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'آزمایش چالش',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                  PopupMenuItem(
-                                    value: 'reset',
-                                    child: Text('صدای پیش‌فرض'),
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  tooltip: 'ویرایش آلارم',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
                                   ),
-                                ],
-                                onSelected: (value) async {
-                                  if (value == 'reset') {
-                                    await PlatformServices.stopAlarmPreview(
-                                      alarm.id,
-                                    );
-                                    await PlatformServices.resetAlarmSound(
-                                      alarm.id,
-                                    );
-                                    if (context.mounted) {
-                                      _toolNotice(
-                                        context,
-                                        'صدای پیش‌فرض انتخاب شد.',
-                                      );
+                                  onPressed: () => _edit(alarm, meta),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 19,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'صدای زنگ و برش',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
+                                  onPressed: () =>
+                                      _openAlarmSoundPicker(alarm, meta),
+                                  icon: const Icon(
+                                    Icons.music_note_outlined,
+                                    size: 19,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف آلارم',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
+                                  onPressed: () async {
+                                    if (!await _toolConfirm(
+                                      context,
+                                      'این آلارم حذف شود؟',
+                                    )) {
+                                      return;
                                     }
-                                    return;
-                                  }
-                                  await _pickAlarmSound(
-                                    alarm,
-                                    record: value == 'record',
-                                  );
-                                },
-                              ),
-                              IconButton(
-                                tooltip: 'حذف آلارم',
-                                onPressed: () async {
-                                  if (!await _toolConfirm(
-                                    context,
-                                    'این آلارم حذف شود؟',
-                                  )) {
-                                    return;
-                                  }
-                                  await PlatformServices.cancelAlarm(alarm.id);
-                                  _handledInSession.removeWhere(
-                                    (k) => k.startsWith('${alarm.id}:'),
-                                  );
-                                  final db = ref.read(databaseProvider);
-                                  await db.transaction(() async {
-                                    await (db.delete(
-                                      db.alarms,
-                                    )..where((r) => r.id.equals(alarm.id))).go();
-                                    await CloudSyncService.recordTombstone(
-                                      db,
-                                      'alarms',
+                                    await PlatformServices.cancelAlarm(
                                       alarm.id,
                                     );
-                                  });
-                                },
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 19,
+                                    _handledInSession.removeWhere(
+                                      (k) => k.startsWith('${alarm.id}:'),
+                                    );
+                                    final db = ref.read(databaseProvider);
+                                    await db.transaction(() async {
+                                      await (db.delete(db.alarms)
+                                            ..where((r) => r.id.equals(alarm.id)))
+                                          .go();
+                                      await AlarmMeta.remove(db, alarm.id);
+                                      await CloudSyncService.recordTombstone(
+                                        db,
+                                        'alarms',
+                                        alarm.id,
+                                      );
+                                    });
+                                  },
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 ],
               ),
             ),

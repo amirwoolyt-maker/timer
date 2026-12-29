@@ -10,6 +10,7 @@ import '../../core/theme/app_scenes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/animated_capsule.dart';
+import '../../core/widgets/bubble_clock.dart';
 import '../../data/konkoor_db/konkoor_db.dart';
 
 /// Reusable Konkoor smart notifications & rest-toggle settings card backed by
@@ -116,8 +117,11 @@ class _PlannerNotificationSettingsCardState
     KonkoorPlannerRepository repo,
     NotificationSettings settings,
   ) async {
-    final picked = await showTimePicker(
+    final english = ref.read(languageProvider);
+    final picked = await showBubbleTimePicker(
       context: context,
+      english: english,
+      title: english ? 'Daily summary time' : 'ساعت خلاصهٔ روزانه',
       initialTime: TimeOfDay(
         hour: settings.dailySummaryHour.clamp(0, 23),
         minute: settings.dailySummaryMinute.clamp(0, 59),
@@ -142,8 +146,13 @@ class _PlannerNotificationSettingsCardState
         ? settings.quietStartMinutes
         : settings.quietEndMinutes;
     final clamped = current.clamp(0, 1439);
-    final picked = await showTimePicker(
+    final english = ref.read(languageProvider);
+    final picked = await showBubbleTimePicker(
       context: context,
+      english: english,
+      title: isStart
+          ? (english ? 'Quiet hours start' : 'شروع ساعات سکوت')
+          : (english ? 'Quiet hours end' : 'پایان ساعات سکوت'),
       initialTime: TimeOfDay(hour: clamped ~/ 60, minute: clamped % 60),
     );
     if (picked == null || !mounted) return;

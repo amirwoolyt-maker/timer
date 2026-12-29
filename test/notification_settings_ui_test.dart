@@ -534,34 +534,44 @@ void main() {
       expect(find.text('To 24:00'), findsOneWidget);
       expect(find.byKey(const Key('notif-quiet-equal-warning')), findsNothing);
 
-      // Drive daily summary time picker confirm flow.
+      // Drive daily summary bubble time picker confirm flow.
       await tester.ensureVisible(
         find.byKey(const Key('notif-summary-time-btn')),
       );
       await tester.tap(find.byKey(const Key('notif-summary-time-btn')));
-      await tester.pumpAndSettle();
-      final switchToInput = find.byTooltip('Switch to text input mode');
-      expect(switchToInput, findsOneWidget);
-      await tester.tap(switchToInput);
-      await tester.pumpAndSettle();
-      final inputs = find.byType(TextFormField);
-      await tester.enterText(inputs.at(0), '20');
-      await tester.enterText(inputs.at(1), '15');
-      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(const Key('bubble-hour-capsule')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '20');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('bubble-minute-capsule')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '15');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('bubble-clock-confirm')));
       await _pumpAsync(tester);
       expect(dbs.repo.getNotificationSettings().dailySummaryHour, 20);
       expect(dbs.repo.getNotificationSettings().dailySummaryMinute, 15);
 
-      // Drive quiet-end time picker to match quiet-start (22:00) and verify warning.
+      // Drive quiet-end bubble time picker to match quiet-start (22:00) and verify warning.
       await tester.ensureVisible(find.byKey(const Key('notif-quiet-end-btn')));
       await tester.tap(find.byKey(const Key('notif-quiet-end-btn')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Switch to text input mode'));
-      await tester.pumpAndSettle();
-      final quietInputs = find.byType(TextFormField);
-      await tester.enterText(quietInputs.at(0), '22');
-      await tester.enterText(quietInputs.at(1), '00');
-      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(const Key('bubble-hour-capsule')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '22');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('bubble-minute-capsule')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '00');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('bubble-clock-confirm')));
       await _pumpAsync(tester);
       expect(dbs.repo.getNotificationSettings().quietEndMinutes, 22 * 60);
       expect(find.byKey(const Key('notif-quiet-equal-warning')), findsOneWidget);

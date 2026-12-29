@@ -17,6 +17,10 @@ Widget _app(AppDatabase db, Widget page) => ProviderScope(
     locale: const Locale('fa'),
     supportedLocales: const [Locale('fa'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: true),
+      child: child ?? const SizedBox.shrink(),
+    ),
     home: Scaffold(
       body: Directionality(textDirection: TextDirection.rtl, child: page),
     ),

@@ -11,9 +11,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra("alarmId") ?: return
         val record = AlarmScheduler.preferences(context).getString("alarm:$id", null) ?: return
         AlarmScheduler.preferences(context).edit().putString("activeAlarm", id).commit()
+        val parsed = JSONObject(record)
         val service = Intent(context, AlarmRingingService::class.java).putExtra("alarmId", id)
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
-        AlarmScheduler.schedule(context, JSONObject(record), forceNextDay = true)
+        if (!parsed.optBoolean("deleteAfterFiring", false)) {
+            AlarmScheduler.schedule(context, parsed, forceNextDay = true)
+        }
     }
 }
 

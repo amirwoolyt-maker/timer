@@ -137,6 +137,7 @@ object StudyTimerScheduler {
                 prefs.edit().remove("previousFilter").apply()
             } catch (_: Exception) { }
         }
+        FocusBlocker.setActive(context, false)
         val service = Intent(context, StudyTimerRingingService::class.java)
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
         return true

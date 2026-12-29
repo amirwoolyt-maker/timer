@@ -31,9 +31,10 @@ internal class LoopingAlarmPlayer(
                 if (seeking && SystemClock.elapsedRealtime() - seekStartedAt > 1_500L) seeking = false
                 if (active != null && !seeking) {
                     val position = active.currentPosition
-                    // setLooping also covers the physical end of short files, while
-                    // this check repeats a selected 30-second section of a long file.
-                    if (position < startMs || position >= (endMs - 80).coerceAtLeast(startMs + 1)) {
+                    val hasCustomEnd = endMs in 1 until active.duration
+                    // setLooping covers natural wrap-around of full files, while
+                    // this check loops any user-selected [startMs, endMs) slice.
+                    if (position < startMs || (hasCustomEnd && position >= (endMs - 80).coerceAtLeast(startMs + 1))) {
                         seeking = true
                         seekStartedAt = SystemClock.elapsedRealtime()
                         active.seekTo(startMs)
@@ -48,10 +49,10 @@ internal class LoopingAlarmPlayer(
         }
     }
 
-    fun start(custom: Uri? = null, requestedStartMs: Int = 0): Boolean {
+    fun start(custom: Uri? = null, requestedStartMs: Int = 0, requestedEndMs: Int = 0): Boolean {
         stopped = false
         val opened = if (custom == null) openDefault() else {
-            open(custom, requestedStartMs, clip = true) || run {
+            open(custom, requestedStartMs, requestedEndMs, clip = true) || run {
                 openDefault()
             }
         }
@@ -69,10 +70,10 @@ internal class LoopingAlarmPlayer(
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
         ).distinct()
-        return candidates.any { open(it, 0, clip = false) }
+        return candidates.any { open(it, 0, 0, clip = false) }
     }
 
-    private fun open(uri: Uri, requestedStartMs: Int, clip: Boolean): Boolean {
+    private fun open(uri: Uri, requestedStartMs: Int, requestedEndMs: Int, clip: Boolean): Boolean {
         releasePlayer()
         val next = MediaPlayer()
         player = next
@@ -99,7 +100,9 @@ internal class LoopingAlarmPlayer(
             next.prepare()
             val duration = next.duration.coerceAtLeast(1)
             startMs = if (clip) requestedStartMs.coerceIn(0, (duration - 1).coerceAtLeast(0)) else 0
-            endMs = if (clip) (startMs + 30_000).coerceAtMost(duration) else duration
+            val desiredEnd = if (requestedEndMs > 0) requestedEndMs else duration
+            val minEnd = (startMs + 250).coerceAtMost(duration)
+            endMs = if (clip) desiredEnd.coerceIn(minEnd, duration) else duration
             seeking = startMs > 0
             if (seeking) { seekStartedAt = SystemClock.elapsedRealtime(); next.seekTo(startMs) }
             next.start()

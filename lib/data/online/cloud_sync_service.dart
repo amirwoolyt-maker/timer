@@ -148,6 +148,7 @@ class CloudSyncService {
     'taskConfig:',
     'project.meta:',
     'note.meta:',
+    'alarm.meta:',
   ];
 
   String _lastSyncKey(String userId) => 'sync.last_server_time:$userId';

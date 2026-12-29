@@ -9,12 +9,18 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import org.json.JSONObject
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
 class AlarmRingingService : Service() {
     private var player: LoopingAlarmPlayer? = null
+    private var vibrator: Vibrator? = null
     private var currentAlarmId: String? = null
     private var isPreview = false
     private val handler = Handler(Looper.getMainLooper())
@@ -51,18 +57,20 @@ class AlarmRingingService : Service() {
         val open = PendingIntent.getActivity(this, 7, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val record = prefs.getString("alarm:$id", "{}") ?: "{}"
-        val label = if (preview) "پیش‌نمایش صدای زنگ" else try {
-            JSONObject(record).optString("label").ifBlank { "بیدار شو!" }
-        } catch (_: Exception) { "بیدار شو!" }
+        val parsedRecord = try { JSONObject(record) } catch (_: Exception) { JSONObject() }
+        val label = if (preview) "پیش‌نمایش صدای زنگ" else parsedRecord.optString("label").ifBlank { "بیدار شو!" }
+        val vibrateEnabled = !preview && parsedRecord.optBoolean("vibrate", true)
         val notification = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this))
             .setSmallIcon(R.drawable.ic_stat_rahyar).setContentTitle(label)
-            .setContentText(if (preview) "پیش‌نمایش تا ۳۰ ثانیه پخش می‌شود." else "برای خاموش کردن زنگ، چالش را در راهیار حل کن.")
+            .setContentText(if (preview) "پیش‌نمایش بازهٔ انتخابی پخش می‌شود." else "برای خاموش کردن زنگ، چالش را در راهیار حل کن.")
             .setCategory(if (preview) Notification.CATEGORY_SERVICE else Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(!preview).setContentIntent(open)
             .apply { if (!preview) setFullScreenIntent(open, true) }
             .build()
         startForeground(501, notification)
+        val startMs = prefs.getLong("soundStart:$id", 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val endMs = prefs.getLong("soundEnd:$id", 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         if (player == null) {
             try {
                 val custom = prefs.getString("sound:$id", null)
@@ -73,7 +81,8 @@ class AlarmRingingService : Service() {
                 player = nextPlayer
                 val played = nextPlayer.start(
                     custom?.let { Uri.parse(it) },
-                    prefs.getLong("soundStart:$id", 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    startMs,
+                    endMs,
                 )
                 if (played) prefs.edit().remove("activeAlarmError").apply()
                 else if (preview) stopSelf(startId)
@@ -87,14 +96,52 @@ class AlarmRingingService : Service() {
                 if (preview) stopSelf(startId)
             }
         }
+        if (vibrateEnabled) startAlarmVibration()
         if (preview) {
+            val previewDuration = if (endMs > startMs) {
+                (endMs - startMs).toLong().coerceIn(5_000L, 60_000L)
+            } else {
+                30_000L
+            }
             handler.postDelayed({
                 if (isPreview && currentAlarmId == id) stopSelf(startId)
-            }, 30_000)
+            }, previewDuration)
             return START_NOT_STICKY
         }
         return START_STICKY
     }
+
+    @Suppress("DEPRECATION")
+    private fun startAlarmVibration() {
+        if (vibrator != null) return
+        try {
+            val instance = if (Build.VERSION.SDK_INT >= 31) {
+                (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            } else {
+                getSystemService(VIBRATOR_SERVICE) as Vibrator
+            }
+            if (!instance.hasVibrator()) return
+            vibrator = instance
+            val pattern = longArrayOf(0L, 650L, 350L, 400L, 600L)
+            if (Build.VERSION.SDK_INT >= 33) {
+                val attrs = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build()
+                instance.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
+            } else if (Build.VERSION.SDK_INT >= 26) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                instance.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
+            } else {
+                instance.vibrate(pattern, 0)
+            }
+        } catch (_: Exception) {
+            vibrator = null
+        }
+    }
+
     override fun onDestroy() {
         stopPlayback()
         if (isPreview) {
@@ -110,5 +157,7 @@ class AlarmRingingService : Service() {
         handler.removeCallbacksAndMessages(null)
         player?.stop()
         player = null
+        try { vibrator?.cancel() } catch (_: Exception) { }
+        vibrator = null
     }
 }

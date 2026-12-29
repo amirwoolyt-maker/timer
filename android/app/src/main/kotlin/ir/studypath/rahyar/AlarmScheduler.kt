@@ -16,12 +16,26 @@ object AlarmScheduler {
         Intent(context, AlarmReceiver::class.java).setData(Uri.parse("rahyar://alarm/$id")).putExtra("alarmId", id),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    fun save(context: Context, id: String, hour: Int, minute: Int, label: String): Boolean {
+    fun save(
+        context: Context,
+        id: String,
+        hour: Int,
+        minute: Int,
+        label: String,
+        vibrate: Boolean = true,
+        deleteAfterFiring: Boolean = false,
+    ): Boolean {
         require(id.isNotBlank() && hour in 0..23 && minute in 0..59)
         val prefs = preferences(context)
         val key = "alarm:$id"
         val previous = prefs.getString(key, null)
-        val record = JSONObject().put("id", id).put("hour", hour).put("minute", minute).put("label", label)
+        val record = JSONObject()
+            .put("id", id)
+            .put("hour", hour)
+            .put("minute", minute)
+            .put("label", label)
+            .put("vibrate", vibrate)
+            .put("deleteAfterFiring", deleteAfterFiring)
         prefs.edit().putString(key, record.toString()).apply()
         val scheduled = try { schedule(context, record) } catch (_: Exception) { false }
         if (scheduled) return true
@@ -87,7 +101,99 @@ object AlarmScheduler {
             .remove("sound:$id")
             .remove("soundDuration:$id")
             .remove("soundStart:$id")
+            .remove("soundEnd:$id")
+            .remove("soundTitle:$id")
+            .remove("soundType:$id")
             .apply()
+    }
+
+    fun setSystemSound(
+        context: Context,
+        id: String,
+        uriString: String,
+        title: String,
+        durationMs: Long,
+    ) {
+        finishSoundEdit(context, id, false)
+        val prefs = preferences(context)
+        val previous = prefs.getString("sound:$id", null)
+        if (previous != uriString) deleteSoundFile(context, previous)
+        val safeDuration = durationMs.coerceAtLeast(0L)
+        prefs.edit()
+            .putString("sound:$id", uriString)
+            .putLong("soundDuration:$id", safeDuration)
+            .putLong("soundStart:$id", 0L)
+            .putLong("soundEnd:$id", safeDuration)
+            .putString("soundTitle:$id", title)
+            .putString("soundType:$id", "system")
+            .remove("activeAlarmError")
+            .apply()
+    }
+
+    fun listSystemSounds(context: Context): List<Map<String, Any>> {
+        val results = LinkedHashMap<String, Map<String, Any>>()
+        val types = listOf(
+            android.media.RingtoneManager.TYPE_ALARM to "alarm",
+            android.media.RingtoneManager.TYPE_RINGTONE to "ringtone",
+            android.media.RingtoneManager.TYPE_NOTIFICATION to "notification",
+        )
+        for ((type, category) in types) {
+            if (results.size >= 60) break
+            var cursor: android.database.Cursor? = null
+            try {
+                val manager = android.media.RingtoneManager(context)
+                manager.setType(type)
+                cursor = manager.cursor ?: continue
+                while (cursor.moveToNext() && results.size < 60) {
+                    val uri = try {
+                        manager.getRingtoneUri(cursor.position)
+                    } catch (_: Exception) {
+                        null
+                    } ?: continue
+                    val uriStr = uri.toString()
+                    if (results.containsKey(uriStr)) continue
+                    val title = try {
+                        cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: android.media.RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+                    } catch (_: Exception) {
+                        null
+                    }?.ifBlank { category } ?: category
+                    results[uriStr] = mapOf(
+                        "uri" to uriStr,
+                        "title" to title,
+                        "category" to category,
+                    )
+                }
+            } catch (_: Exception) {
+                // Some OEM ROMs throw SecurityException on certain ringtone cursors.
+            } finally {
+                try { cursor?.close() } catch (_: Exception) { }
+            }
+        }
+        if (results.isEmpty()) {
+            listOf(
+                android.media.RingtoneManager.TYPE_ALARM to "alarm",
+                android.media.RingtoneManager.TYPE_NOTIFICATION to "notification",
+                android.media.RingtoneManager.TYPE_RINGTONE to "ringtone",
+            ).forEach { (type, category) ->
+                val uri = android.media.RingtoneManager.getDefaultUri(type) ?: return@forEach
+                val uriStr = uri.toString()
+                if (!results.containsKey(uriStr)) {
+                    val title = try {
+                        android.media.RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+                    } catch (_: Exception) {
+                        null
+                    }?.ifBlank { "صدای پیش‌فرض" } ?: "صدای پیش‌فرض"
+                    results[uriStr] = mapOf(
+                        "uri" to uriStr,
+                        "title" to title,
+                        "category" to category,
+                    )
+                }
+            }
+        }
+        return results.values.toList()
     }
 
     private fun deleteSoundFile(context: Context, soundName: String?) {
@@ -115,15 +221,31 @@ object AlarmScheduler {
         } else {
             if (current != previous) deleteSoundFile(context, current)
             if (previous == null) {
-                editor.remove("sound:$id").remove("soundDuration:$id").remove("soundStart:$id")
+                editor.remove("sound:$id")
+                    .remove("soundDuration:$id")
+                    .remove("soundStart:$id")
+                    .remove("soundEnd:$id")
+                    .remove("soundTitle:$id")
+                    .remove("soundType:$id")
             } else {
                 editor.putString("sound:$id", previous)
-                editor.putLong("soundDuration:$id", prefs.getLong("previousDuration:$id", 30_000L))
+                editor.putLong("soundDuration:$id", prefs.getLong("previousDuration:$id", 0L))
                 editor.putLong("soundStart:$id", prefs.getLong("previousStart:$id", 0L))
+                editor.putLong("soundEnd:$id", prefs.getLong("previousEnd:$id", 0L))
+                val prevTitle = prefs.getString("previousTitle:$id", null)
+                val prevType = prefs.getString("previousType:$id", null)
+                if (prevTitle != null) editor.putString("soundTitle:$id", prevTitle) else editor.remove("soundTitle:$id")
+                if (prevType != null) editor.putString("soundType:$id", prevType) else editor.remove("soundType:$id")
             }
         }
-        editor.remove("soundEdit:$id").remove("previousSound:$id")
-            .remove("previousDuration:$id").remove("previousStart:$id").apply()
+        editor.remove("soundEdit:$id")
+            .remove("previousSound:$id")
+            .remove("previousDuration:$id")
+            .remove("previousStart:$id")
+            .remove("previousEnd:$id")
+            .remove("previousTitle:$id")
+            .remove("previousType:$id")
+            .apply()
     }
 
     fun restore(context: Context) {

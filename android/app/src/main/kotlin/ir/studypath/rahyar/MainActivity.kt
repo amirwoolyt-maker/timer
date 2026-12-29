@@ -5,11 +5,14 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
@@ -28,11 +31,24 @@ class MainActivity : FlutterActivity() {
     private var soundAlarmId: String? = null
     private var alarmPermissionResult: MethodChannel.Result? = null
     private var alarmNeedsFullScreen = true
+    private var previewTonePlayer: MediaPlayer? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeFramework()
+        captureBlockedPackage(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureBlockedPackage(intent)
+    }
+
+    private fun captureBlockedPackage(intent: Intent?) {
+        val pkg = intent?.getStringExtra("blockedPackage")?.takeIf { it.isNotBlank() } ?: return
+        FocusBlocker.recordBlockedPackage(this, pkg)
     }
 
     @Suppress("DEPRECATION")
@@ -59,7 +75,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPause() {
+        stopRingtonePreview()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        stopRingtonePreview()
         if (!isChangingConfigurations) {
             restoreFocusModeIfNeeded()
         }
@@ -70,7 +92,11 @@ class MainActivity : FlutterActivity() {
     private fun restoreFocusModeIfNeeded() {
         try {
             val prefs = AlarmScheduler.preferences(this)
-            if (!prefs.contains("previousFilter")) return
+            val timerRunning = prefs.contains(StudyTimerScheduler.CURRENT)
+            if (!timerRunning) {
+                FocusBlocker.setActive(this, false)
+            }
+            if (!prefs.contains("previousFilter") || timerRunning) return
             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             if (manager.isNotificationPolicyAccessGranted) {
                 manager.setInterruptionFilter(
@@ -80,6 +106,63 @@ class MainActivity : FlutterActivity() {
             prefs.edit().remove("previousFilter").apply()
         } catch (_: Exception) {
             // Best-effort cleanup so focus mode does not leave DND stuck.
+        }
+    }
+
+    private fun stopRingtonePreview() {
+        try { previewTonePlayer?.stop() } catch (_: Exception) { }
+        try { previewTonePlayer?.release() } catch (_: Exception) { }
+        previewTonePlayer = null
+    }
+
+    private fun previewRingtoneUri(uriString: String): Boolean {
+        stopRingtonePreview()
+        return try {
+            val player = MediaPlayer()
+            previewTonePlayer = player
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            player.setDataSource(this, Uri.parse(uriString))
+            player.setVolume(0.85f, 0.85f)
+            player.setOnCompletionListener {
+                if (previewTonePlayer === it) stopRingtonePreview()
+            }
+            player.setOnErrorListener { _, _, _ ->
+                stopRingtonePreview()
+                true
+            }
+            player.prepare()
+            player.start()
+            true
+        } catch (_: Exception) {
+            stopRingtonePreview()
+            false
+        }
+    }
+
+    private fun readUriDurationMs(uri: Uri): Long {
+        val metadata = MediaMetadataRetriever()
+        return try {
+            metadata.setDataSource(this, uri)
+            metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try { metadata.release() } catch (_: Exception) { }
+        }
+    }
+
+    private fun readUriDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -101,6 +184,8 @@ class MainActivity : FlutterActivity() {
                                     call.argument<Int>("hour") ?: 0,
                                     call.argument<Int>("minute") ?: 0,
                                     call.argument<String>("label") ?: "راهیار",
+                                    vibrate = call.argument<Boolean>("vibrate") ?: true,
+                                    deleteAfterFiring = call.argument<Boolean>("deleteAfterFiring") ?: false,
                                 ),
                             )
                         }
@@ -178,6 +263,7 @@ class MainActivity : FlutterActivity() {
                         }
                         "startAlarmPreview" -> {
                             val id = call.argument<String>("id") ?: error("Missing alarm ID")
+                            stopRingtonePreview()
                             val prefs = AlarmScheduler.preferences(this)
                             if (prefs.getString("activeAlarm", null) != null) {
                                 result.success(false)
@@ -193,6 +279,7 @@ class MainActivity : FlutterActivity() {
                         }
                         "startAlarmChallenge" -> {
                             val id = call.argument<String>("id") ?: error("Missing alarm ID")
+                            stopRingtonePreview()
                             val prefs = AlarmScheduler.preferences(this)
                             val active = prefs.getString("activeAlarm", null)
                             if (active != null && active != id) {
@@ -215,10 +302,14 @@ class MainActivity : FlutterActivity() {
                         )
                         "requestTimerPermissions" -> requestAlarmPermissions(result, fullScreen = false)
                         "setFocusMode" -> {
+                            val enabled = call.argument<Boolean>("enabled") == true
+                            val deadlineMs = call.argument<Number>("deadlineMs")?.toLong() ?: 0L
+                            FocusBlocker.setActive(this, enabled, deadlineMs)
                             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                            var dndOk = false
                             if (manager.isNotificationPolicyAccessGranted) {
                                 val prefs = AlarmScheduler.preferences(this)
-                                if (call.argument<Boolean>("enabled") == true) {
+                                if (enabled) {
                                     if (!prefs.contains("previousFilter")) {
                                         prefs.edit().putInt("previousFilter", manager.currentInterruptionFilter).apply()
                                     }
@@ -229,11 +320,55 @@ class MainActivity : FlutterActivity() {
                                     )
                                     prefs.edit().remove("previousFilter").apply()
                                 }
-                                result.success(true)
-                            } else result.success(false)
+                                dndOk = true
+                            }
+                            result.success(dndOk || FocusBlocker.isAccessibilityEnabled(this))
                         }
+                        "focusProtectionStatus" -> result.success(FocusBlocker.status(this))
+                        "openAccessibilitySettings" -> {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            result.success(null)
+                        }
+                        "openUsageAccessSettings" -> {
+                            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            result.success(null)
+                        }
+                        "launchEssentialApp" -> {
+                            val kind = call.argument<String>("kind") ?: ""
+                            result.success(FocusBlocker.launchEssentialApp(this, kind))
+                        }
+                        "consumeBlockedFocusApp" -> result.success(FocusBlocker.consumeLastBlockedPackage(this))
                         "requestFocusPermission" -> {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            result.success(null)
+                        }
+                        "listSystemAlarmSounds" -> {
+                            ioExecutor.execute {
+                                val sounds = AlarmScheduler.listSystemSounds(this)
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) result.success(sounds)
+                                }
+                            }
+                        }
+                        "setSystemAlarmSound" -> {
+                            val id = call.argument<String>("id") ?: error("Missing alarm ID")
+                            val uriString = call.argument<String>("uri") ?: error("Missing sound URI")
+                            val title = call.argument<String>("title") ?: "صدای سیستم"
+                            stopRingtonePreview()
+                            ioExecutor.execute {
+                                val duration = readUriDurationMs(Uri.parse(uriString))
+                                AlarmScheduler.setSystemSound(this, id, uriString, title, duration)
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) result.success(duration.toInt())
+                                }
+                            }
+                        }
+                        "previewRingtoneUri" -> {
+                            val uriString = call.argument<String>("uri") ?: ""
+                            result.success(uriString.isNotBlank() && previewRingtoneUri(uriString))
+                        }
+                        "stopRingtonePreview" -> {
+                            stopRingtonePreview()
                             result.success(null)
                         }
                         "pickAlarmSound" -> pickAlarmSound(call.argument<String>("id"), call.argument<Boolean>("record") == true, result)
@@ -246,9 +381,27 @@ class MainActivity : FlutterActivity() {
                             val prefs = AlarmScheduler.preferences(this)
                             val duration = prefs.getLong("soundDuration:$id", 0L)
                             val requested = call.argument<Number>("milliseconds")?.toLong() ?: 0L
-                            val maximum = (duration - 30_000L).coerceAtLeast(0L)
+                            val maximum = (duration - 250L).coerceAtLeast(0L)
                             prefs.edit().putLong("soundStart:$id", requested.coerceIn(0L, maximum)).apply()
                             result.success(duration > 0)
+                        }
+                        "setAlarmSoundRange" -> {
+                            val id = call.argument<String>("id") ?: error("Missing alarm ID")
+                            val prefs = AlarmScheduler.preferences(this)
+                            val duration = prefs.getLong("soundDuration:$id", 0L)
+                            if (duration <= 0L) {
+                                result.success(false)
+                            } else {
+                                val reqStart = call.argument<Number>("startMs")?.toLong() ?: 0L
+                                val reqEnd = call.argument<Number>("endMs")?.toLong() ?: duration
+                                val safeStart = reqStart.coerceIn(0L, (duration - 250L).coerceAtLeast(0L))
+                                val safeEnd = reqEnd.coerceIn((safeStart + 250L).coerceAtMost(duration), duration)
+                                prefs.edit()
+                                    .putLong("soundStart:$id", safeStart)
+                                    .putLong("soundEnd:$id", safeEnd)
+                                    .apply()
+                                result.success(true)
+                            }
                         }
                         "finishAlarmSoundEdit" -> {
                             val id = call.argument<String>("id") ?: error("Missing alarm ID")
@@ -332,7 +485,7 @@ class MainActivity : FlutterActivity() {
         }
         val picker = if (record) {
             Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
-                .putExtra(MediaStore.EXTRA_DURATION_LIMIT, 30)
+                .putExtra(MediaStore.EXTRA_DURATION_LIMIT, 180)
         } else {
             Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
                 .addCategory(Intent.CATEGORY_OPENABLE)
@@ -402,6 +555,7 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    val displayName = readUriDisplayName(uri) ?: target.name
                     val metadata = MediaMetadataRetriever()
                     val duration = try {
                         metadata.setDataSource(this, Uri.fromFile(target))
@@ -414,15 +568,21 @@ class MainActivity : FlutterActivity() {
                     prefs.edit()
                         .putBoolean("soundEdit:$pendingId", true)
                         .putString("previousSound:$pendingId", prefs.getString("sound:$pendingId", null))
-                        .putLong("previousDuration:$pendingId", prefs.getLong("soundDuration:$pendingId", 30_000L))
+                        .putLong("previousDuration:$pendingId", prefs.getLong("soundDuration:$pendingId", 0L))
                         .putLong("previousStart:$pendingId", prefs.getLong("soundStart:$pendingId", 0L))
+                        .putLong("previousEnd:$pendingId", prefs.getLong("soundEnd:$pendingId", 0L))
+                        .putString("previousTitle:$pendingId", prefs.getString("soundTitle:$pendingId", null))
+                        .putString("previousType:$pendingId", prefs.getString("soundType:$pendingId", null))
                         .putString("sound:$pendingId", Uri.fromFile(target).toString())
                         .putLong("soundDuration:$pendingId", duration)
                         .putLong("soundStart:$pendingId", 0L)
+                        .putLong("soundEnd:$pendingId", duration)
+                        .putString("soundTitle:$pendingId", displayName)
+                        .putString("soundType:$pendingId", "custom")
                         .remove("activeAlarmError")
                         .commit()
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) pendingResult.success(target.name)
+                        if (!isFinishing && !isDestroyed) pendingResult.success(displayName)
                     }
                 } catch (error: Exception) {
                     importedFile?.delete()

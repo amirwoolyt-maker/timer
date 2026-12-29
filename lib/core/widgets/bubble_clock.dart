@@ -116,11 +116,11 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final alphaBase = (dark ? 0.16 : 0.14) * widget.intensity.clamp(0.2, 1.4);
+    final alphaBase = (dark ? 0.24 : 0.20) * widget.intensity.clamp(0.2, 1.3);
     final colors = [
       scheme.primary.withValues(alpha: alphaBase),
-      scheme.tertiary.withValues(alpha: alphaBase * 0.88),
-      scheme.secondary.withValues(alpha: alphaBase * 0.8),
+      scheme.tertiary.withValues(alpha: alphaBase * 0.86),
+      scheme.secondary.withValues(alpha: alphaBase * 0.78),
     ];
 
     return IgnorePointer(
@@ -159,13 +159,13 @@ class _BubbleMetaballPainter extends CustomPainter {
   final int seed;
 
   static const _specs = <_BubbleSpec>[
-    _BubbleSpec(cx: 0.20, cy: 0.24, rx: 0.14, ry: 0.12, radius: 0.20, phase: 0.0, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.36, cy: 0.30, rx: 0.16, ry: 0.11, radius: 0.15, phase: 1.2, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.78, cy: 0.26, rx: 0.14, ry: 0.13, radius: 0.18, phase: 2.3, speed: 1.0, colorIndex: 1),
-    _BubbleSpec(cx: 0.65, cy: 0.42, rx: 0.15, ry: 0.14, radius: 0.14, phase: 3.1, speed: 2.0, colorIndex: 2),
-    _BubbleSpec(cx: 0.28, cy: 0.72, rx: 0.17, ry: 0.12, radius: 0.19, phase: 4.2, speed: 1.0, colorIndex: 2),
-    _BubbleSpec(cx: 0.50, cy: 0.64, rx: 0.16, ry: 0.14, radius: 0.16, phase: 5.0, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.80, cy: 0.76, rx: 0.12, ry: 0.11, radius: 0.17, phase: 0.7, speed: 2.0, colorIndex: 1),
+    _BubbleSpec(cx: 0.16, cy: 0.22, rx: 0.12, ry: 0.10, radius: 0.19, phase: 0.0, speed: 1.0, colorIndex: 0),
+    _BubbleSpec(cx: 0.30, cy: 0.30, rx: 0.14, ry: 0.10, radius: 0.14, phase: 1.1, speed: 1.0, colorIndex: 0),
+    _BubbleSpec(cx: 0.84, cy: 0.20, rx: 0.12, ry: 0.11, radius: 0.17, phase: 2.3, speed: 1.0, colorIndex: 1),
+    _BubbleSpec(cx: 0.74, cy: 0.36, rx: 0.11, ry: 0.12, radius: 0.12, phase: 3.1, speed: 2.0, colorIndex: 1),
+    _BubbleSpec(cx: 0.18, cy: 0.78, rx: 0.13, ry: 0.10, radius: 0.16, phase: 4.2, speed: 1.0, colorIndex: 2),
+    _BubbleSpec(cx: 0.50, cy: 0.62, rx: 0.15, ry: 0.12, radius: 0.15, phase: 5.0, speed: 1.0, colorIndex: 0),
+    _BubbleSpec(cx: 0.82, cy: 0.78, rx: 0.11, ry: 0.10, radius: 0.16, phase: 0.7, speed: 2.0, colorIndex: 2),
   ];
 
   @override
@@ -178,103 +178,107 @@ class _BubbleMetaballPainter extends CustomPainter {
 
     for (var i = 0; i < _specs.length; i++) {
       final s = _specs[i];
-      final r = (s.radius * base).clamp(14.0, 96.0);
+      final r = (s.radius * base).clamp(16.0, 88.0);
       final phase = s.phase + seed * 0.73;
       final rawX = (s.cx + math.sin(t * s.speed + phase) * s.rx) * size.width;
       final rawY = (s.cy + math.cos(t * s.speed + phase * 1.17) * s.ry) * size.height;
-      // Keep every bubble strictly inside the container bounds.
-      final x = rawX.clamp(r + 2.0, math.max(r + 2.0, size.width - r - 2.0)).toDouble();
-      final y = rawY.clamp(r + 2.0, math.max(r + 2.0, size.height - r - 2.0)).toDouble();
+      // Keep every bubble strictly inside container bounds (including soft blur halo).
+      final pad = r + 10.0;
+      final x = rawX.clamp(pad, math.max(pad, size.width - pad)).toDouble();
+      final y = rawY.clamp(pad, math.max(pad, size.height - pad)).toDouble();
       centers.add(Offset(x, y));
       radii.add(r);
     }
 
-    // Draw smooth metaball connector necks between nearby bubbles.
-    for (var i = 0; i < centers.length; i++) {
-      for (var j = i + 1; j < centers.length; j++) {
-        final c1 = centers[i];
-        final c2 = centers[j];
-        final r1 = radii[i];
-        final r2 = radii[j];
-        final dist = (c2 - c1).distance;
-        final maxConnect = (r1 + r2) * 1.48;
-        if (dist <= 4 || dist >= maxConnect) continue;
-        final strength = (1.0 - (dist / maxConnect)).clamp(0.0, 1.0);
-        final neckColor = Color.lerp(
-          colors[_specs[i].colorIndex],
-          colors[_specs[j].colorIndex],
-          0.5,
-        )!;
-        _paintMetaballBridge(
-          canvas,
-          c1,
-          r1 * 0.86,
-          c2,
-          r2 * 0.86,
-          neckColor.withValues(alpha: neckColor.a * (0.45 + 0.55 * strength)),
-        );
-      }
+    // Group metaballs by color so overlapping circles and concave Bezier necks
+    // melt into one silky organic shape inside each saved layer (zero harsh seams).
+    final colorGroups = <int, List<int>>{};
+    for (var i = 0; i < _specs.length; i++) {
+      colorGroups.putIfAbsent(_specs[i].colorIndex, () => []).add(i);
     }
 
-    // Draw soft radial bubbles with specular rim highlights.
+    for (final entry in colorGroups.entries) {
+      final color = colors[entry.key];
+      final group = entry.value;
+      final groupPath = Path();
+      for (final i in group) {
+        groupPath.addOval(Rect.fromCircle(center: centers[i], radius: radii[i]));
+      }
+      // Add smooth concave tangent necks connecting nearby bubbles in the same cluster.
+      for (var a = 0; a < group.length; a++) {
+        for (var b = a + 1; b < group.length; b++) {
+          final i = group[a];
+          final j = group[b];
+          final bridge = _metaballNeck(centers[i], radii[i], centers[j], radii[j]);
+          if (bridge != null) {
+            groupPath.addPath(bridge, Offset.zero);
+          }
+        }
+      }
+      // Softly draw the merged organic shape using a gentle blur for a liquid-glass glow.
+      canvas.drawPath(
+        groupPath,
+        Paint()
+          ..color = color
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+      );
+      canvas.drawPath(
+        groupPath,
+        Paint()..color = color.withValues(alpha: color.a * 0.42),
+      );
+    }
+
+    // Delicate glossy floating micro-bubbles (no harsh outlines crossing text).
+    final speckColor = Colors.white.withValues(alpha: dark ? 0.14 : 0.34);
     for (var i = 0; i < centers.length; i++) {
       final c = centers[i];
-      final r = radii[i];
-      final baseColor = colors[_specs[i].colorIndex];
-      final rect = Rect.fromCircle(center: c, radius: r);
-      final paint = Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.32, -0.36),
-          radius: 1.05,
-          colors: [
-            Colors.white.withValues(alpha: dark ? 0.16 : 0.36),
-            baseColor,
-            baseColor.withValues(alpha: baseColor.a * 0.35),
-          ],
-          stops: const [0.0, 0.45, 1.0],
-        ).createShader(rect);
-      canvas.drawCircle(c, r, paint);
+      final r = radii[i] * 0.24;
+      final angle = t * (i.isEven ? 1 : -1) + i * 1.1;
+      final offset = Offset(math.cos(angle) * radii[i] * 0.65, math.sin(angle) * radii[i] * 0.65);
+      final bubblePos = Offset(
+        (c.dx + offset.dx).clamp(r + 6.0, math.max(r + 6.0, size.width - r - 6.0)).toDouble(),
+        (c.dy + offset.dy).clamp(r + 6.0, math.max(r + 6.0, size.height - r - 6.0)).toDouble(),
+      );
       canvas.drawCircle(
-        c,
-        r - 0.75,
+        bubblePos,
+        r,
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..color = Colors.white.withValues(alpha: dark ? 0.10 : 0.24),
+          ..shader = RadialGradient(
+            center: const Alignment(-0.35, -0.35),
+            colors: [
+              speckColor,
+              colors[_specs[i].colorIndex].withValues(alpha: dark ? 0.08 : 0.12),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.55, 1.0],
+          ).createShader(Rect.fromCircle(center: bubblePos, radius: r)),
       );
     }
   }
 
-  void _paintMetaballBridge(
-    Canvas canvas,
-    Offset c1,
-    double r1,
-    Offset c2,
-    double r2,
-    Color color,
-  ) {
+  Path? _metaballNeck(Offset c1, double r1, Offset c2, double r2) {
     final diff = c2 - c1;
     final d = diff.distance;
-    if (d <= 0.001) return;
+    final maxDist = (r1 + r2) * 1.85;
+    if (d <= (r1 - r2).abs() || d >= maxDist || d <= 1.0) return null;
     final unit = diff / d;
     final normal = Offset(-unit.dy, unit.dx);
+    final t = ((d - (r1 + r2) * 0.35) / (maxDist - (r1 + r2) * 0.35)).clamp(0.0, 1.0);
+    final pinch = 0.72 - 0.52 * t;
+    final p1a = c1 + normal * (r1 * 0.72);
+    final p1b = c1 - normal * (r1 * 0.72);
+    final p2a = c2 + normal * (r2 * 0.72);
+    final p2b = c2 - normal * (r2 * 0.72);
     final mid = Offset.lerp(c1, c2, 0.5)!;
-    final waist = math.min(r1, r2) * (0.42).clamp(0.18, 0.65);
+    final ctrlA = mid + normal * (math.min(r1, r2) * pinch);
+    final ctrlB = mid - normal * (math.min(r1, r2) * pinch);
 
-    final p1a = c1 + normal * (r1 * 0.78);
-    final p1b = c1 - normal * (r1 * 0.78);
-    final p2a = c2 + normal * (r2 * 0.78);
-    final p2b = c2 - normal * (r2 * 0.78);
-    final ctrlA = mid + normal * (waist * 0.32);
-    final ctrlB = mid - normal * (waist * 0.32);
-
-    final path = Path()
+    return Path()
       ..moveTo(p1a.dx, p1a.dy)
       ..quadraticBezierTo(ctrlA.dx, ctrlA.dy, p2a.dx, p2a.dy)
       ..lineTo(p2b.dx, p2b.dy)
       ..quadraticBezierTo(ctrlB.dx, ctrlB.dy, p1b.dx, p1b.dy)
       ..close();
-    canvas.drawPath(path, Paint()..color = color);
   }
 
   @override
@@ -741,9 +745,11 @@ class BubbleClockSheetFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final surface = dark
-        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.04), scheme.surface)
-        : Color.alphaBlend(scheme.primary.withValues(alpha: 0.025), scheme.surface);
+    final solidBase = dark ? const Color(0xFF14121B) : const Color(0xFFF6F4FA);
+    final surface = Color.alphaBlend(
+      scheme.primary.withValues(alpha: dark ? 0.045 : 0.025),
+      Color.alphaBlend(scheme.surface, solidBase),
+    );
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
@@ -878,6 +884,7 @@ Future<TimeOfDay?> showBubbleTimePicker({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
@@ -962,6 +969,7 @@ Future<Duration?> showBubbleDurationPicker({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {

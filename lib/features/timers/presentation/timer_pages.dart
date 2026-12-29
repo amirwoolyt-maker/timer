@@ -954,6 +954,12 @@ class StudyTimerPage extends ConsumerWidget {
             children: [
               OutlinedButton.icon(
                 key: const Key('open-leaderboards-from-timer'),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Color.alphaBlend(
+                    scheme.surface,
+                    dark ? const Color(0xFF14121B) : const Color(0xFFF6F4FA),
+                  ).withValues(alpha: 0.90),
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => SceneScaffold(
@@ -967,6 +973,12 @@ class StudyTimerPage extends ConsumerWidget {
               ),
               OutlinedButton.icon(
                 key: const Key('open-analytics-from-timer'),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Color.alphaBlend(
+                    scheme.surface,
+                    dark ? const Color(0xFF14121B) : const Color(0xFFF6F4FA),
+                  ).withValues(alpha: 0.90),
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => SceneScaffold(
@@ -1184,6 +1196,7 @@ class StudyTimerPage extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {

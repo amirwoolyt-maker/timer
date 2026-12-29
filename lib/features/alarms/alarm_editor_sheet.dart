@@ -46,6 +46,7 @@ Future<AlarmEditorResult?> showAlarmEditorSheet({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (ctx) => _AlarmEditorSheet(
       alarmId: alarmId,

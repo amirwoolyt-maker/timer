@@ -59,6 +59,7 @@ Future<AlarmSoundSelection?> showAlarmSoundPickerSheet({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: false,
     backgroundColor: Colors.transparent,
     builder: (ctx) => _AlarmSoundPickerSheet(
       alarmId: alarmId,
@@ -362,12 +363,17 @@ class _AlarmSoundPickerSheetState extends State<_AlarmSoundPickerSheet> {
         widget.currentMeta.soundType != 'default' &&
         widget.currentMeta.soundDurationMs > 500;
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final solidSurface = Color.alphaBlend(
+      scheme.surface,
+      dark ? const Color(0xFF14121B) : const Color(0xFFF6F4FA),
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
       child: Material(
-        color: scheme.surface,
+        color: solidSurface,
         elevation: 8,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),

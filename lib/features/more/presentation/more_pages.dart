@@ -652,13 +652,13 @@ class DashboardPage extends ConsumerWidget {
                   title: english
                       ? '$streak day streak'
                       : '${faDigits(streak)} روز پیوستگی',
-                  subtitle: streakStats.nextMilestoneDays != null
-                      ? (english
+                  subtitle: english
+                      ? (streakStats.nextMilestoneDays != null
                             ? 'Streak bonus: +${streakStats.totalStreakXp} XP · Next milestone: ${streakStats.nextMilestoneDays}d (+${streakStats.nextMilestoneXp} XP)'
-                            : 'پاداش استریک: \u2066+${faDigits(streakStats.totalStreakXp)} XP\u2069 · نقطه عطف بعدی: ${faDigits(streakStats.nextMilestoneDays!)} روز (\u2066+${faDigits(streakStats.nextMilestoneXp!)} XP\u2069)')
-                      : (english
-                            ? 'All streak milestones unlocked (+${streakStats.totalStreakXp} XP).'
-                            : 'همه نقاط عطف استریک فعال شده‌اند (\u2066+${faDigits(streakStats.totalStreakXp)} XP\u2069).'),
+                            : 'All streak milestones unlocked (+${streakStats.totalStreakXp} XP).')
+                      : (streakStats.nextMilestoneDays != null
+                            ? 'پاداش استریک: ${faDigits(streakStats.totalStreakXp)} امتیاز · نقطه عطف بعدی: ${faDigits(streakStats.nextMilestoneDays!)} روز (${faDigits(streakStats.nextMilestoneXp!)} امتیاز)'
+                            : 'همه نقاط عطف استریک فعال شده‌اند (${faDigits(streakStats.totalStreakXp)} امتیاز).'),
                   color: AppColors.amberOf(context),
                 ),
                 const SizedBox(height: 12),
@@ -1086,6 +1086,13 @@ class QuestsAndHabitsPage extends ConsumerWidget {
             child: OutlinedButton.icon(
               key: const Key('quests-open-xp-rules'),
               onPressed: () => showXpRulesSheet(context, ref),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: scheme.surface,
+                foregroundColor: scheme.primary,
+                side: BorderSide(
+                  color: scheme.primary.withValues(alpha: dark ? .50 : .38),
+                ),
+              ),
               icon: const Icon(Icons.rule_rounded, size: 17),
               label: Text(
                 english
@@ -1096,8 +1103,14 @@ class QuestsAndHabitsPage extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           if (customQuests.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.textScrimOf(context),
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: Text(
                 english
                     ? 'Create your own quests with custom icons and colors. Every completed quest grants a fixed +${XpRules.personalQuestCompleted} XP.'
@@ -1199,7 +1212,9 @@ class QuestsAndHabitsPage extends ConsumerWidget {
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
               ),
               decoration: BoxDecoration(
-                color: Theme.of(ctx).colorScheme.surface,
+                color:
+                    Theme.of(ctx).bottomSheetTheme.backgroundColor ??
+                    Theme.of(ctx).colorScheme.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(26),
                 ),
@@ -6556,7 +6571,9 @@ class _HabitsPanel extends ConsumerWidget {
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
               ),
               decoration: BoxDecoration(
-                color: Theme.of(ctx).colorScheme.surface,
+                color:
+                    Theme.of(ctx).bottomSheetTheme.backgroundColor ??
+                    Theme.of(ctx).colorScheme.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(26),
                 ),

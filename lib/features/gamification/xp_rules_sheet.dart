@@ -317,7 +317,7 @@ class _XpRulesSheet extends ConsumerWidget {
                             Text(
                               english
                                   ? 'Longest streak: ${streak.longestStreak}d · Next milestone: ${streak.nextMilestoneDays}d (+${streak.nextMilestoneXp} XP)'
-                                  : 'طولانی‌ترین استریک: ${faDigits(streak.longestStreak)} روز · نقطه عطف بعدی: ${faDigits(streak.nextMilestoneDays!)} روز (\u2066+${faDigits(streak.nextMilestoneXp!)} XP\u2069)',
+                                  : 'طولانی‌ترین استریک: ${faDigits(streak.longestStreak)} روز · نقطه عطف بعدی: ${faDigits(streak.nextMilestoneDays!)} روز (${faDigits(streak.nextMilestoneXp!)} امتیاز)',
                               style: TextStyle(color: amber, fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                           ],
@@ -397,7 +397,7 @@ class _XpRulesSheet extends ConsumerWidget {
                                         Text(
                                           english
                                               ? 'Next step: +$step XP'
-                                              : 'گام بعدی: +${faDigits(step)} XP',
+                                              : 'گام بعدی: ${faDigits(step)} امتیاز',
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: muted,

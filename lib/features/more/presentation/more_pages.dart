@@ -343,40 +343,12 @@ final _allStudySessionsProvider = StreamProvider<List<StudySession>>((ref) {
   )..orderBy([(row) => OrderingTerm.desc(row.startedAt)])).watch();
 });
 
-int _parseCustomQuestsXp(List<AppPreference> prefs) {
-  for (final pref in prefs) {
-    if (pref.key == 'tools.customQuests' && pref.value.trim().isNotEmpty) {
-      try {
-        final decoded = jsonDecode(pref.value);
-        if (decoded is! List) return 0;
-        var sum = 0;
-        for (final row in decoded) {
-          if (row is Map) {
-            final current = (row['current'] as num?)?.toInt() ?? 0;
-            final target = ((row['target'] as num?)?.toInt() ?? 1).clamp(1, 999);
-            final xp = (row['xp'] as num?)?.toInt() ?? 0;
-            if (current >= target || row['completed'] == true) {
-              sum += xp;
-            }
-          }
-        }
-        return sum;
-      } catch (_) {
-        return 0;
-      }
-    }
-  }
-  return 0;
-}
-
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(tasksProvider);
     final sessions = ref.watch(_allStudySessionsProvider);
-    final prefs =
-        ref.watch(preferencesProvider).asData?.value ?? <AppPreference>[];
     final english = ref.watch(languageProvider);
     final cloudUser = ref.watch(cloudUserProvider).asData?.value;
     final userName = profilePreference(
@@ -405,23 +377,15 @@ class DashboardPage extends ConsumerWidget {
               0,
               (sum, item) => sum + item.durationMinutes,
             );
-            final snapshot = calculateXpPetSnapshot(
-              completedTasks: done,
-              totalStudyMinutes: minutes,
-              completedHabits: countCompletedHabits(prefs),
-              completedQuestsXp:
-                  _parseCustomQuestsXp(prefs) +
-                  countCompletedProjectMilestonesXp(prefs),
-              currentPet: loadPetFromPreferences(prefs),
-            );
+            final snapshot = ref.watch(unifiedXpSnapshotProvider);
             final xp = snapshot.totalXp;
             final level = snapshot.level;
             final levelTitle = snapshot.levelTitle(english: english);
             final primary = Theme.of(context).colorScheme.primary;
             final purple = AppColors.purpleOf(context);
             final muted = AppColors.mutedOf(context);
-            final now = DateTime.now();
-            final streak = calculateActivityStreak(items, history, now);
+            final streak = snapshot.streakStats.currentStreak;
+            final streakStats = snapshot.streakStats;
             final peak = <int, int>{};
             for (final session in history) {
               peak.update(
@@ -522,9 +486,11 @@ class DashboardPage extends ConsumerWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              english
-                                  ? 'Level $level · $levelTitle'
-                                  : 'سطح ${faDigits(level)} · $levelTitle',
+                              snapshot.isMaxLevel
+                                  ? (english
+                                        ? '$levelTitle · Max'
+                                        : '$levelTitle · حداکثر')
+                                  : levelTitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -537,9 +503,11 @@ class DashboardPage extends ConsumerWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              english
-                                  ? '${snapshot.currentLevelXp}/${snapshot.nextLevelXp} XP (${snapshot.levelPercent}%)'
-                                  : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪)',
+                              snapshot.isMaxLevel
+                                  ? (english ? '100%' : '۱۰۰٪')
+                                  : (english
+                                        ? '${snapshot.currentLevelXp}/${snapshot.nextLevelXp} XP (${snapshot.levelPercent}%)'
+                                        : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪)'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),
@@ -555,6 +523,50 @@ class DashboardPage extends ConsumerWidget {
                           minHeight: 7,
                           color: primary,
                           backgroundColor: primary.withValues(alpha: .16),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      InkWell(
+                        key: const Key('dashboard-open-xp-rules'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => showXpRulesSheet(context, ref),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: primary.withValues(alpha: dark ? .14 : .08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: primary.withValues(alpha: .26),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.rule_rounded, size: 15, color: primary),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  english
+                                      ? 'Fixed XP rules & 8-level ladder'
+                                      : 'قوانین ثابت امتیازدهی و ۸ سطح',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: primary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 17,
+                                color: primary,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -602,8 +614,8 @@ class DashboardPage extends ConsumerWidget {
                     const SizedBox(width: 8),
                     StatCard(
                       label: english
-                          ? 'Level $level · $levelTitle'
-                          : 'سطح ${faDigits(level)} · $levelTitle',
+                          ? 'Level (1–$kMaxXpLevel)'
+                          : 'سطح (از ${faDigits(kMaxXpLevel)})',
                       value: faDigits(level),
                       countValue: level,
                       countFormatter: (v) => english ? '$v' : faDigits(v),
@@ -640,9 +652,13 @@ class DashboardPage extends ConsumerWidget {
                   title: english
                       ? '$streak day streak'
                       : '${faDigits(streak)} روز پیوستگی',
-                  subtitle: english
-                      ? 'Based on your study sessions and completed tasks.'
-                      : 'با ثبت مطالعه یا تکمیل کار، زنجیره‌ات را ادامه بده.',
+                  subtitle: streakStats.nextMilestoneDays != null
+                      ? (english
+                            ? 'Streak bonus: +${streakStats.totalStreakXp} XP · Next milestone: ${streakStats.nextMilestoneDays}d (+${streakStats.nextMilestoneXp} XP)'
+                            : 'پاداش استریک: \u2066+${faDigits(streakStats.totalStreakXp)} XP\u2069 · نقطه عطف بعدی: ${faDigits(streakStats.nextMilestoneDays!)} روز (\u2066+${faDigits(streakStats.nextMilestoneXp!)} XP\u2069)')
+                      : (english
+                            ? 'All streak milestones unlocked (+${streakStats.totalStreakXp} XP).'
+                            : 'همه نقاط عطف استریک فعال شده‌اند (\u2066+${faDigits(streakStats.totalStreakXp)} XP\u2069).'),
                   color: AppColors.amberOf(context),
                 ),
                 const SizedBox(height: 12),
@@ -773,7 +789,7 @@ List<QuestItem> computeDailyQuests({
           : 'امروز ۳ کار را تکمیل کن',
       current: completedToday,
       target: 3,
-      xp: 45,
+      xp: XpRules.dailyTasksQuest,
       icon: Icons.task_alt_rounded,
       color: const Color(0xFF10B981),
       completed: completedToday >= 3,
@@ -786,7 +802,7 @@ List<QuestItem> computeDailyQuests({
           : 'امروز ۴۵ دقیقه مطالعه ثبت کن',
       current: studyMinutesToday,
       target: 45,
-      xp: 50,
+      xp: XpRules.dailyStudyQuest,
       icon: Icons.school_rounded,
       color: const Color(0xFF3B82F6),
       completed: studyMinutesToday >= 45,
@@ -799,7 +815,7 @@ List<QuestItem> computeDailyQuests({
           : 'امروز ${faDigits(habitTarget)} عادت روزانه را انجام بده',
       current: habitsDoneToday,
       target: habitTarget,
-      xp: 30,
+      xp: XpRules.dailyHabitsQuest,
       icon: Icons.local_fire_department_rounded,
       color: const Color(0xFFF59E0B),
       completed: habitsDoneToday >= habitTarget,
@@ -850,7 +866,7 @@ List<QuestItem> computeWeeklyQuests({
           : 'در ۷ روز اخیر ۱۲ کار را تکمیل کن',
       current: completedWeek,
       target: 12,
-      xp: 120,
+      xp: XpRules.weeklyTasksQuest,
       icon: Icons.bolt_rounded,
       color: const Color(0xFF8B5CF6),
       completed: completedWeek >= 12,
@@ -863,7 +879,7 @@ List<QuestItem> computeWeeklyQuests({
           : 'این هفته ۳۰۰ دقیقه مطالعه ثبت کن',
       current: studyMinutesWeek,
       target: 300,
-      xp: 150,
+      xp: XpRules.weeklyStudyQuest,
       icon: Icons.timer_rounded,
       color: const Color(0xFF06B6D4),
       completed: studyMinutesWeek >= 300,
@@ -876,7 +892,7 @@ List<QuestItem> computeWeeklyQuests({
           : 'این هفته ۲ یادداشت بنویس یا ویرایش کن',
       current: notesWeek,
       target: 2,
-      xp: 60,
+      xp: XpRules.weeklyNotesQuest,
       icon: Icons.edit_note_rounded,
       color: const Color(0xFFEC4899),
       completed: notesWeek >= 2,
@@ -910,11 +926,30 @@ class QuestsAndHabitsPage extends ConsumerWidget {
       notes: notes,
       english: english,
     );
+    final completedDailyIds = [
+      for (final q in daily)
+        if (q.completed) q.id,
+    ];
+    final completedWeeklyIds = [
+      for (final q in weekly)
+        if (q.completed) q.id,
+    ];
+    if (completedDailyIds.isNotEmpty || completedWeeklyIds.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(
+          recordCompletedSystemQuests(
+            ref.read(databaseProvider),
+            dailyCompletedIds: completedDailyIds,
+            weeklyCompletedIds: completedWeeklyIds,
+          ),
+        );
+      });
+    }
     final customRows = _toolRecords(ref, 'tools.customQuests');
     final customQuests = customRows.map((row) {
       final target = ((row['target'] as num?)?.toInt() ?? 1).clamp(1, 999);
       final current = ((row['current'] as num?)?.toInt() ?? 0).clamp(0, 999);
-      final xp = ((row['xp'] as num?)?.toInt() ?? 30).clamp(5, 1000);
+      // Fixed unified reward — legacy manual `row['xp']` is intentionally ignored.
       final completed = current >= target || row['completed'] == true;
       return (
         raw: row,
@@ -926,7 +961,7 @@ class QuestsAndHabitsPage extends ConsumerWidget {
               : (english ? 'Custom personal quest' : 'مأموریت شخصی'),
           current: current,
           target: target,
-          xp: xp,
+          xp: XpRules.personalQuestCompleted,
           icon: resolveIconByKey(row['icon'] as String?, fallback: Icons.star_rounded),
           color: resolveColorByHex(row['color'] as String?),
           completed: completed,
@@ -1046,13 +1081,27 @@ class QuestsAndHabitsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const Key('quests-open-xp-rules'),
+              onPressed: () => showXpRulesSheet(context, ref),
+              icon: const Icon(Icons.rule_rounded, size: 17),
+              label: Text(
+                english
+                    ? 'View fixed XP rules & 8 levels'
+                    : 'مشاهده قوانین ثابت امتیازدهی و ۸ سطح',
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           if (customQuests.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 english
-                    ? 'Create your own study or personal quests with custom icons and XP.'
-                    : 'مأموریت‌های شخصی خودت را با نماد، رنگ و امتیاز دلخواه بساز.',
+                    ? 'Create your own quests with custom icons and colors. Every completed quest grants a fixed +${XpRules.personalQuestCompleted} XP.'
+                    : 'مأموریت‌های شخصی خودت را با نماد و رنگ دلخواه بساز. پاداش هر مأموریت ثابت و ${faDigits(XpRules.personalQuestCompleted)} امتیاز است.',
                 style: TextStyle(color: muted, fontSize: 12),
               ),
             )
@@ -1066,20 +1115,21 @@ class QuestsAndHabitsPage extends ConsumerWidget {
                     0,
                     entry.quest.target,
                   );
+                  final isDone = next >= entry.quest.target;
                   await _saveToolRecords(
                     ref,
                     'tools.customQuests',
-                    customRows
-                        .map(
-                          (r) => r['id'] == entry.quest.id
-                              ? {
-                                  ...r,
-                                  'current': next,
-                                  'completed': next >= entry.quest.target,
-                                }
-                              : r,
-                        )
-                        .toList(),
+                    customRows.map((r) {
+                      if (r['id'] != entry.quest.id) return r;
+                      final updated = Map<String, dynamic>.from(r)
+                        ..remove('xp')
+                        ..['current'] = next
+                        ..['completed'] = isDone;
+                      if (isDone) {
+                        updated['completedAt'] ??= isoDateKey(DateTime.now());
+                      }
+                      return updated;
+                    }).toList(),
                   );
                 },
                 onEdit: () => _openCustomQuestSheet(
@@ -1127,9 +1177,6 @@ class QuestsAndHabitsPage extends ConsumerWidget {
     final targetCtrl = TextEditingController(
       text: '${existing?['target'] ?? 3}',
     );
-    final xpCtrl = TextEditingController(
-      text: '${existing?['xp'] ?? 40}',
-    );
     var iconKey = '${existing?['icon'] ?? 'rocket'}';
     var colorHex = '${existing?['color'] ?? '#6366F1'}';
     final formKey = GlobalKey<FormState>();
@@ -1138,9 +1185,10 @@ class QuestsAndHabitsPage extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => _DialogControllers(
-        controllers: [titleCtrl, subCtrl, targetCtrl, xpCtrl],
+        controllers: [titleCtrl, subCtrl, targetCtrl],
         child: StatefulBuilder(
           builder: (ctx, setSheet) => Padding(
             padding: EdgeInsets.only(
@@ -1232,35 +1280,80 @@ class QuestsAndHabitsPage extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextFormField(
-                                      key: const Key('custom-quest-target'),
-                                      controller: targetCtrl,
-                                      keyboardType: TextInputType.number,
-                                      decoration: InputDecoration(
-                                        labelText: english
-                                            ? 'Target count'
-                                            : 'تعداد هدف',
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextFormField(
+                                        key: const Key('custom-quest-target'),
+                                        controller: targetCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: InputDecoration(
+                                          labelText: english
+                                              ? 'Target count'
+                                              : 'تعداد هدف',
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: TextFormField(
-                                      key: const Key('custom-quest-xp'),
-                                      controller: xpCtrl,
-                                      keyboardType: TextInputType.number,
-                                      decoration: InputDecoration(
-                                        labelText: english
-                                            ? 'XP reward'
-                                            : 'پاداش XP',
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Container(
+                                        key: const Key('custom-quest-fixed-xp'),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 14,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.amberOf(
+                                            ctx,
+                                          ).withValues(alpha: .12),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.amberOf(
+                                              ctx,
+                                            ).withValues(alpha: .35),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.lock_outline_rounded,
+                                              size: 16,
+                                              color: AppColors.amberOf(ctx),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Directionality(
+                                                textDirection: TextDirection.ltr,
+                                                child: Text(
+                                                  english
+                                                      ? '+${XpRules.personalQuestCompleted} XP'
+                                                      : '+${faDigits(XpRules.personalQuestCompleted)} XP',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 12.5,
+                                                    color: AppColors.amberOf(ctx),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  english
+                                      ? 'XP reward is fixed by Rahyar rules (max ${XpRules.maxPersonalQuestsPerDay}/day).'
+                                      : 'پاداش مأموریت طبق قانون واحد راهیار ثابت است (حداکثر ${faDigits(XpRules.maxPersonalQuestsPerDay)} مورد در روز).',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.mutedOf(ctx),
                                   ),
-                                ],
-                              ),
+                                ),
                               const SizedBox(height: 14),
                               IconColorPickerInline(
                                 selectedIconKey: iconKey,
@@ -1305,22 +1398,22 @@ class QuestsAndHabitsPage extends ConsumerWidget {
           1,
           999,
         );
-    final xp = (int.tryParse(normalizeEmailCode(xpCtrl.text.trim())) ?? 40)
-        .clamp(5, 1000);
     final current = ((existing?['current'] as num?)?.toInt() ?? 0).clamp(
       0,
       target,
     );
+    final completed = current >= target;
     final payload = {
       'id': existing?['id'] ?? const Uuid().v4(),
       'title': titleCtrl.text.trim(),
       'subtitle': subCtrl.text.trim(),
       'target': target,
       'current': current,
-      'xp': xp,
       'icon': iconKey,
       'color': colorHex,
-      'completed': current >= target,
+      'completed': completed,
+      if (completed)
+        'completedAt': existing?['completedAt'] ?? isoDateKey(DateTime.now()),
     };
 
     final nextRows = existing == null
@@ -3949,6 +4042,9 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
     if (solved == true) {
       final db = ref.read(databaseProvider);
       await db.savePreference(cooldownKey, '');
+      if (!test) {
+        await recordAlarmChallengeSolved(db, alarm.id);
+      }
       final meta = await AlarmMeta.load(db, alarm.id);
       if (!test && meta.deleteAfterFiring) {
         await PlatformServices.cancelAlarm(alarm.id);
@@ -4836,6 +4932,19 @@ class _LeaguePageState extends ConsumerState<LeaguePage> {
     final notice = user == null
         ? null
         : await repo.fetchResetNotice(_selectedBoardId, user.id);
+    // Award fixed Top-10 bonus XP for ANY leaderboard type (`pomodoro`,
+    // `general:*`, `specialized:*`, `uni:*`) unless the user was reset.
+    final myIndex = rows.indexWhere((e) => e.isCurrentUser);
+    if (myIndex >= 0 &&
+        myIndex < kLeaderboardLimit &&
+        !rows[myIndex].wasReset &&
+        notice?.wasReset != true) {
+      await recordLeaderboardTop10Reward(
+        ref.read(databaseProvider),
+        boardId: _selectedBoardId,
+        rank: myIndex + 1,
+      );
+    }
     if (!mounted) return;
     setState(() {
       _entries = rows;
@@ -5132,11 +5241,31 @@ class _LeaguePageState extends ConsumerState<LeaguePage> {
                             )
                           : null,
                       // STRICTLY whole hours only — no minutes shown!
-                      trailing: MiniCapsuleBadge(
-                        label: en
-                            ? '${entry.hours} hr'
-                            : '${faDigits(entry.hours)} ساعت',
-                        color: rankColor,
+                      trailing: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          MiniCapsuleBadge(
+                            label: en
+                                ? '${entry.hours} hr'
+                                : '${faDigits(entry.hours)} ساعت',
+                            color: rankColor,
+                          ),
+                          const SizedBox(height: 2),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              en
+                                  ? '+${XpRules.leaderboardBonusForRank(rank)} XP'
+                                  : '+${faDigits(XpRules.leaderboardBonusForRank(rank))} XP',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: amber,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );

@@ -43,6 +43,7 @@ import 'alarms/alarm_editor_sheet.dart';
 import 'alarms/alarm_meta.dart';
 import 'alarms/alarm_sound_picker_sheet.dart';
 import 'analytics/study_analytics_page.dart';
+import 'gamification/xp_rules_sheet.dart';
 import 'more/presentation/cycle_health_section.dart';
 import 'online/account_page.dart';
 import 'online/profile_setup_page.dart';
@@ -220,6 +221,42 @@ int calculateActivityStreak(
   }
   return streak;
 }
+
+/// Single shared Riverpod source of truth for the fixed 8-level XP, streak,
+/// breakdown, and pet evolution state across ALL app screens.
+final unifiedXpSnapshotProvider = Provider<XpPetSnapshot>((ref) {
+  final tasks = ref.watch(tasksProvider).asData?.value ?? const <Task>[];
+  final sessions =
+      ref.watch(_allStudySessionsProvider).asData?.value ??
+      const <StudySession>[];
+  final notes = ref.watch(notesProvider).asData?.value ?? const <Note>[];
+  final prefs =
+      ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+  final schedules =
+      ref.watch(allSchedulesProvider).asData?.value ?? const <DailySchedule>[];
+
+  var completedPlannerBlocks = 0;
+  final plannerActiveDates = <DateTime>[];
+  for (final schedule in schedules) {
+    var hasDone = false;
+    for (final block in schedule.blocks) {
+      if (block.isCompleted) {
+        completedPlannerBlocks += 1;
+        hasDone = true;
+      }
+    }
+    if (hasDone) plannerActiveDates.add(schedule.date);
+  }
+
+  return calculateUnifiedXpPetSnapshot(
+    tasks: tasks,
+    sessions: sessions,
+    notes: notes,
+    prefs: prefs,
+    completedPlannerBlocks: completedPlannerBlocks,
+    plannerActiveDates: plannerActiveDates,
+  );
+});
 
 class AppNavigation extends ConsumerWidget {
   const AppNavigation({

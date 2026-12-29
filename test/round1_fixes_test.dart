@@ -564,14 +564,18 @@ void main() {
     expect(badgeFor('Upcoming'), '2');
     expect(badgeFor('Completed'), '1');
 
-    // XP matches DashboardPage formula (1 task * 20 + 50 custom quest + 15 milestone)
+    // XP uses unified fixed rules (legacy manual xp: 50 is ignored -> 40 fixed).
+    // 1 task * 20 + 1 personal quest * 40 + 1 milestone * 60 = 120 XP.
     final prefs = await tester.runAsync(() => db.select(db.appPreferences).get());
     final expectedXp = calculateXpPetSnapshot(
       completedTasks: 1,
       totalStudyMinutes: 0,
       completedHabits: 0,
-      completedQuestsXp: 50 + countCompletedProjectMilestonesXp(prefs!),
+      completedQuestsXp:
+          countCompletedPersonalQuests(prefs!) * XpRules.personalQuestCompleted +
+          countCompletedProjectMilestonesXp(prefs),
     ).totalXp;
+    expect(expectedXp, 120);
     expect(find.text('$expectedXp XP'), findsOneWidget);
 
     // Edit repeating child task and verify parentTaskId is preserved
@@ -852,7 +856,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('custom-quest-title')), 'مرور زیست');
     await tester.enterText(find.byKey(const Key('custom-quest-target')), '۵');
-    await tester.enterText(find.byKey(const Key('custom-quest-xp')), '۷۵');
+    expect(find.byKey(const Key('custom-quest-xp')), findsNothing);
+    expect(find.byKey(const Key('custom-quest-fixed-xp')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('custom-quest-save')));
     await tester.tap(find.byKey(const Key('custom-quest-save')));
     await _pumpAsync(tester);
@@ -864,7 +869,7 @@ void main() {
     );
     final rows = (jsonDecode(questPref!.value) as List).cast<Map<String, dynamic>>();
     expect(rows.single['target'], 5);
-    expect(rows.single['xp'], 75);
+    expect(rows.single.containsKey('xp'), isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

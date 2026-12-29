@@ -1640,18 +1640,7 @@ class _Greeting extends ConsumerWidget {
               : 'عصرت بخیر');
     final scene = ref.watch(appSceneProvider);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final minutes = sessions.fold<int>(
-      0,
-      (sum, item) => sum + item.durationMinutes,
-    );
-    final snapshot = calculateXpPetSnapshot(
-      completedTasks: completed,
-      totalStudyMinutes: minutes,
-      completedHabits: countCompletedHabits(prefs),
-      completedQuestsXp:
-          _parseCustomQuestsXp(prefs) + countCompletedProjectMilestonesXp(prefs),
-      currentPet: loadPetFromPreferences(prefs),
-    );
+    final snapshot = ref.watch(unifiedXpSnapshotProvider);
     final progress = snapshot.levelProgress;
     final percent = snapshot.levelPercent;
     final xp = snapshot.totalXp;
@@ -1717,49 +1706,63 @@ class _Greeting extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: .16),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: .24),
+                child: InkWell(
+                  key: const Key('tasks-open-xp-rules'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => showXpRulesSheet(context, ref),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.bolt_rounded,
-                        size: 13,
-                        color: Color(0xFFFDE68A),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .24),
                       ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          english ? '$xp XP' : '${faDigits(xp)} امتیاز',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.bolt_rounded,
+                          size: 13,
+                          color: Color(0xFFFDE68A),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Directionality(
+                            textDirection: english
+                                ? TextDirection.ltr
+                                : Directionality.of(context),
+                            child: Text(
+                              english ? '$xp XP' : '${faDigits(xp)} امتیاز',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  english
-                      ? 'Lv.$level · $percent%'
-                      : 'سطح ${faDigits(level)} · \u2066${faDigits(percent)}٪\u2069',
+                  snapshot.isMaxLevel
+                      ? (english
+                            ? 'Lv.$level · Max'
+                            : 'سطح ${faDigits(level)} · حداکثر')
+                      : (english
+                            ? 'Lv.$level · $percent%'
+                            : 'سطح ${faDigits(level)} · \u2066${faDigits(percent)}٪\u2069'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

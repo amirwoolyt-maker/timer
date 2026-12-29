@@ -99,7 +99,9 @@ void main() {
       'حل ۲۰ تست فیزیک',
     );
     await tester.enterText(find.byKey(const Key('custom-quest-target')), '2');
-    await tester.enterText(find.byKey(const Key('custom-quest-xp')), '60');
+    // Manual XP editing must be completely removed in favor of fixed rules.
+    expect(find.byKey(const Key('custom-quest-xp')), findsNothing);
+    expect(find.byKey(const Key('custom-quest-fixed-xp')), findsOneWidget);
 
     final sciIcon = find.byKey(const Key('icon-option-science'));
     await tester.ensureVisible(sciIcon);
@@ -116,6 +118,7 @@ void main() {
     expect(quests.single['title'], 'حل ۲۰ تست فیزیک');
     expect(quests.single['icon'], 'science');
     expect(quests.single['color'], '#EC4899');
+    expect(quests.single.containsKey('xp'), isFalse);
     expect(quests.single['current'], 0);
     expect(quests.single['completed'], isFalse);
 

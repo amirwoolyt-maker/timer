@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/gamification/xp_pet_service.dart';
 import 'core/notifications/planner_reminder_coordinator.dart';
 import 'core/state/app_state.dart';
 import 'core/theme/app_theme.dart';
@@ -464,12 +465,14 @@ class _AppShellState extends ConsumerState<AppShell>
     if (state == AppLifecycleState.resumed) {
       _checkNativeAlarm();
       ref.read(studyTimerProvider.notifier).refresh();
+      unawaited(recordDailyLogin(ref.read(databaseProvider)));
     }
   }
 
   Future<void> _loadPreferences() async {
     try {
       final db = ref.read(databaseProvider);
+      unawaited(recordDailyLogin(db));
       final saved = await db.select(db.appPreferences).get();
       if (!mounted) return;
       for (final preference in saved) {

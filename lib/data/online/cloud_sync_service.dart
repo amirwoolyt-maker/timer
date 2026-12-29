@@ -149,6 +149,7 @@ class CloudSyncService {
     'project.meta:',
     'note.meta:',
     'alarm.meta:',
+    'gamification.',
   ];
 
   String _lastSyncKey(String userId) => 'sync.last_server_time:$userId';
@@ -709,6 +710,10 @@ class CloudSyncService {
       (prefKey: 'weekly.slots', entityType: 'weekly_slots', entityId: 'weekly.slots'),
       (prefKey: 'weekly.exceptions', entityType: 'weekly_exceptions', entityId: 'weekly.exceptions'),
       (prefKey: 'gamification.pet', entityType: 'gamification', entityId: 'gamification.pet'),
+      (prefKey: GamificationPrefKeys.loginDays, entityType: 'gamification', entityId: GamificationPrefKeys.loginDays),
+      (prefKey: GamificationPrefKeys.alarmSolved, entityType: 'gamification', entityId: GamificationPrefKeys.alarmSolved),
+      (prefKey: GamificationPrefKeys.leaderboardRewards, entityType: 'gamification', entityId: GamificationPrefKeys.leaderboardRewards),
+      (prefKey: GamificationPrefKeys.questAwards, entityType: 'gamification', entityId: GamificationPrefKeys.questAwards),
     ];
 
     final allPrefs = await db.select(db.appPreferences).get();
@@ -721,7 +726,7 @@ class CloudSyncService {
       if (skipKeys.contains(key)) continue;
       final prev = meta[key];
       String? updatedAt;
-      if (m.entityType == 'gamification') {
+      if (m.entityType == 'gamification' && m.entityId == GamificationPrefKeys.pet) {
         try {
           final pet = PetCompanion.fromJson(
             Map<String, dynamic>.from(jsonDecode(raw) as Map),
@@ -1212,7 +1217,7 @@ class CloudSyncService {
                   trimmedLocal != '[]' &&
                   trimmedLocal != '{}';
               if (localPrefUpdated == null && hasMeaningfulLocalPref) {
-                if (entityType == 'gamification') {
+                if (entityType == 'gamification' && entityId == GamificationPrefKeys.pet) {
                   try {
                     final pet = PetCompanion.fromJson(
                       Map<String, dynamic>.from(

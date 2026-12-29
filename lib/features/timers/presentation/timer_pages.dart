@@ -366,8 +366,13 @@ class StudyTimerController extends Notifier<StudyTimerState> {
   Future<void> start({bool focusMode = false}) async {
     if (!state.ready || state.running || _finishing) return;
     final settings = _readNotificationSettings();
+    final prefs =
+        ref.read(preferencesProvider).asData?.value ?? const <AppPreference>[];
+    final timerPrefs = loadTimerPrefs(prefs);
     final effectiveFocusMode =
-        focusMode || (settings.dndFocusModeEnabled && !state.breakPhase);
+        focusMode ||
+        (!state.breakPhase &&
+            (settings.dndFocusModeEnabled || timerPrefs.autoFocusLock));
     // Starting the next phase is an explicit acknowledgement of the last alarm.
     final oldAlertId = state.alertSessionId;
     state = state.copyWith(
@@ -419,8 +424,9 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     await _persist();
   }
 
-  Future<void> finish() async {
-    if (_finishing) return;
+  Future<({String sessionId, String subject, int durationMinutes, bool capped})?>
+  finish() async {
+    if (_finishing) return null;
     _finishing = true;
     final snapshot = state;
     final endedAt = DateTime.now();
@@ -428,16 +434,32 @@ class StudyTimerController extends Notifier<StudyTimerState> {
     state = state.copyWith(clock: state.clock.pause(endedAt));
     await PlatformServices.cancelStudyTimer(snapshot.sessionId);
     if (snapshot.focusMode) await PlatformServices.setFocusMode(false);
+    ({String sessionId, String subject, int durationMinutes, bool capped})? saved;
     try {
       if (!snapshot.breakPhase) {
-        final seconds = snapshot.clock.elapsedAt(endedAt);
-        await _saveSession(
-          snapshot,
-          snapshot.countingUp ? seconds : seconds.clamp(0, snapshot.duration),
-          endedAt: endedAt,
-        );
+        final prefs =
+            ref.read(preferencesProvider).asData?.value ??
+            const <AppPreference>[];
+        final capSeconds = loadTimerPrefs(prefs).sessionCapMinutes * 60;
+        final rawSeconds = snapshot.clock.elapsedAt(endedAt);
+        final effectiveSeconds = snapshot.countingUp
+            ? rawSeconds.clamp(0, capSeconds)
+            : rawSeconds.clamp(0, snapshot.duration);
+        final wasCapped = snapshot.countingUp && rawSeconds > capSeconds;
+        await _saveSession(snapshot, effectiveSeconds, endedAt: endedAt);
+        final minutes = effectiveSeconds ~/ 60;
+        if (minutes >= 1 && snapshot.sessionId.isNotEmpty) {
+          saved = (
+            sessionId: snapshot.sessionId,
+            subject: snapshot.subject.trim().isEmpty
+                ? 'مطالعه آزاد'
+                : snapshot.subject.trim(),
+            durationMinutes: minutes,
+            capped: wasCapped,
+          );
+        }
       }
-      if (!ref.mounted) return;
+      if (!ref.mounted) return saved;
       state = state.copyWith(
         clock: const StudyClock(),
         sessionId: '',
@@ -446,6 +468,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
         clearError: true,
       );
       await _persist();
+      return saved;
     } catch (_) {
       if (ref.mounted) {
         final english = ref.read(languageProvider);
@@ -455,6 +478,7 @@ class StudyTimerController extends Notifier<StudyTimerState> {
               : 'ذخیرهٔ جلسه انجام نشد؛ دوباره تلاش کن.',
         );
       }
+      return null;
     } finally {
       _finishing = false;
     }
@@ -798,7 +822,29 @@ class StudyTimerPage extends ConsumerWidget {
                               (!state.running &&
                                   state.clock.elapsedSeconds == 0)
                           ? null
-                          : controller.finish,
+                          : () async {
+                              final saved = await controller.finish();
+                              if (saved == null || !context.mounted) return;
+                              if (saved.capped) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      english
+                                          ? 'Session capped at ${saved.durationMinutes} min (anti-cheat limit).'
+                                          : 'زمان جلسه به‌دلیل سقف ضدتقلب روی ${faDigits(saved.durationMinutes)} دقیقه ثبت شد.',
+                                    ),
+                                  ),
+                                );
+                              }
+                              await showPostSessionDetailsSheet(
+                                context,
+                                db: ref.read(databaseProvider),
+                                sessionId: saved.sessionId,
+                                initialSubject: saved.subject,
+                                durationMinutes: saved.durationMinutes,
+                                english: english,
+                              );
+                            },
                       icon: const Icon(Icons.stop_rounded, size: 19),
                       label: Text(
                         tr('پایان و ثبت', 'Finish and save'),
@@ -994,9 +1040,13 @@ class StudyTimerPage extends ConsumerWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          _TimerSmartGuardsCard(english: english),
           if (focusOnly) ...[
             const SizedBox(height: 12),
             _FocusProtectionCard(english: english),
+            const SizedBox(height: 10),
+            _FamilyDnsCard(english: english),
           ],
           if (focusOnly)
             Padding(
@@ -1644,6 +1694,182 @@ class _FocusProtectionCardState extends State<_FocusProtectionCard>
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TimerSmartGuardsCard extends ConsumerWidget {
+  const _TimerSmartGuardsCard({required this.english});
+  final bool english;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+    final timerPrefs = loadTimerPrefs(prefs);
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final muted = AppColors.mutedOf(context);
+    final primary = scheme.primary;
+    final solidSurface =
+        Theme.of(context).bottomSheetTheme.backgroundColor ?? scheme.surface;
+
+    return Container(
+      key: const Key('timer-smart-guards-card'),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          primary.withValues(alpha: dark ? .10 : .05),
+          solidSurface,
+        ).withValues(alpha: dark ? .92 : .95),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            SwitchListTile(
+              key: const Key('timer-auto-focus-toggle'),
+              dense: true,
+              value: timerPrefs.autoFocusLock,
+              onChanged: (v) => saveTimerPrefs(
+                ref.read(databaseProvider),
+                timerPrefs.copyWith(autoFocusLock: v),
+              ),
+              secondary: Icon(Icons.lock_clock_rounded, color: primary, size: 20),
+              title: Text(
+                english
+                    ? 'Auto-enable Focus Mode'
+                    : 'فعال‌سازی خودکار قفل تمرکز',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                english
+                    ? 'Locks distracting apps whenever a study timer starts.'
+                    : 'با شروع هر جلسه مطالعه، قفل تمرکز خودکار روشن می‌شود.',
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.verified_user_outlined,
+                    size: 17,
+                    color: AppColors.amberOf(context),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      english
+                          ? 'Anti-cheat stopwatch cap: ${timerPrefs.sessionCapMinutes ~/ 60} hr max per session'
+                          : 'سقف ضدتقلب کرنومتر: حداکثر ${faDigits(timerPrefs.sessionCapMinutes ~/ 60)} ساعت در هر جلسه',
+                      style: TextStyle(fontSize: 11.5, color: muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FamilyDnsCard extends StatelessWidget {
+  const _FamilyDnsCard({required this.english});
+  final bool english;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = AppColors.mutedOf(context);
+    final primary = scheme.primary;
+    final solidSurface =
+        Theme.of(context).bottomSheetTheme.backgroundColor ?? scheme.surface;
+
+    return Container(
+      key: const Key('family-dns-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: solidSurface.withValues(alpha: .95),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.shield_outlined, size: 19, color: primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  english ? 'Family DNS shield' : 'فیلتر DNS خانوادگی',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            english
+                ? 'Set Android Private DNS hostname to block distracting/adult domains:'
+                : 'در تنظیمات شبکه اندروید، گزینه «DNS خصوصی» را روی این آدرس تنظیم کن:',
+            style: TextStyle(fontSize: 11.5, color: muted, height: 1.5),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: primary.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: primary.withValues(alpha: .28)),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      kFamilyDnsHost,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('family-dns-copy'),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      const ClipboardData(text: kFamilyDnsHost),
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            english ? 'DNS copied!' : 'آدرس DNS کپی شد.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: Text(english ? 'Copy' : 'کپی'),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -49,6 +49,9 @@ import 'online/account_page.dart';
 import 'online/profile_setup_page.dart';
 import 'online/cloud_hub_page.dart';
 import 'planner/weekly_map_page.dart';
+import 'study_tools/dday_sheet.dart';
+import 'study_tools/study_log_sheets.dart';
+import 'study_tools/study_tools_store.dart';
 
 part 'tasks/presentation/tasks_page.dart';
 part 'notes/presentation/notes_page.dart';

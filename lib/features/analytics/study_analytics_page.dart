@@ -13,6 +13,9 @@ import '../../data/catalog/iran_curriculum.dart';
 import '../../data/local/app_database.dart';
 import '../../data/online/leaderboard_repository.dart';
 import '../../data/online/online_backend.dart';
+import '../../data/repositories/providers.dart';
+import '../study_tools/study_log_sheets.dart';
+import '../study_tools/study_tools_store.dart';
 
 enum AnalyticsPeriod { daily, weekly, monthly }
 
@@ -265,6 +268,14 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
       final d = DateTime(s.startedAt.year, s.startedAt.month, s.startedAt.day);
       return !d.isBefore(windowStart) && !d.isAfter(todayStart);
     }).length;
+    final prefs =
+        ref.watch(preferencesProvider).asData?.value ?? const <AppPreference>[];
+    final periodTestsCount = sumTestLogsInWindow(
+      loadTestLogs(prefs),
+      start: windowStart,
+      end: todayStart,
+      subject: _selectedSubject,
+    );
 
     final activeIdx = (_selectedIndex != null && _selectedIndex! < buckets.length)
         ? _selectedIndex!
@@ -462,7 +473,7 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            english ? 'Sessions' : 'تعداد جلسات',
+                            english ? 'Solved tests' : 'تعداد تست',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -474,15 +485,17 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
                     const SizedBox(height: 8),
                     Text(
                       english
-                          ? '$periodSessionsCount'
-                          : faDigits(periodSessionsCount),
+                          ? '$periodTestsCount'
+                          : faDigits(periodTestsCount),
                       style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      english ? 'logged parts' : 'پارت ثبت‌شده',
+                      english
+                          ? 'tests · $periodSessionsCount sessions'
+                          : 'تست · ${faDigits(periodSessionsCount)} جلسه',
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
                   ],
@@ -490,6 +503,26 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          key: const Key('analytics-bulk-log'),
+          onPressed: () => showBulkDailyLogSheet(
+            context,
+            ref,
+            suggestedSubjects: subjects,
+          ),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: scheme.surface,
+            foregroundColor: primary,
+            side: BorderSide(color: primary.withValues(alpha: dark ? .45 : .32)),
+          ),
+          icon: const Icon(Icons.playlist_add_rounded, size: 18),
+          label: Text(
+            english
+                ? 'Bulk daily log / manual report'
+                : 'ثبت یکجای روز / گزارش دستی',
+          ),
         ),
         const SizedBox(height: 12),
 

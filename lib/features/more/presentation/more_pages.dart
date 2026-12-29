@@ -474,6 +474,7 @@ class DashboardPage extends ConsumerWidget {
                                       color: purple,
                                       icon: Icons.pets_rounded,
                                     ),
+                                    const DDayBadge(),
                                   ],
                                 ),
                               ],

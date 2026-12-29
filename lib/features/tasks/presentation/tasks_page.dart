@@ -1753,6 +1753,8 @@ class _Greeting extends ConsumerWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              const DDayBadge(onDarkHero: true),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(

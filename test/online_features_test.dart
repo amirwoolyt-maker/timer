@@ -113,6 +113,8 @@ void main() {
     final backend = FakeOnlineBackend()..rejectCode = true;
     await mount(tester, backend, const CloudHubPage());
     expect(find.byKey(const Key('cloud-compose')), findsNothing);
+    await tester.tap(find.byKey(const Key('community-sign-in-cta')));
+    await settle(tester);
     await tester.enterText(
       find.byKey(const Key('account-email')),
       'test@example.com',

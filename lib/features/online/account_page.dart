@@ -1166,14 +1166,15 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             english
-                ? 'When signed in, your tasks, notes, and study data automatically sync to the cloud so you can access them across devices. Offline-only mode stays on this device.'
-                : 'در حالت ورود به حساب، کارها، یادداشت‌ها و داده‌های مطالعاتی به‌صورت خودکار با فضای ابری همگام‌سازی می‌شوند. در حالت آفلاین همه چیز روی همین دستگاه می‌ماند.',
+                ? 'Signed-in accounts sync automatically across devices. Offline data stays on this phone.'
+                : 'با ورود به حساب، اطلاعاتت خودکار همگام‌سازی می‌شود؛ در حالت آفلاین همه چیز روی همین گوشی می‌ماند.',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11, height: 1.9),
+            style: const TextStyle(fontSize: 10.5, height: 1.55),
           ),
+          const SizedBox(height: 12),
         ],
       ),
     );

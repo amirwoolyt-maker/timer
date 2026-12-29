@@ -11,6 +11,39 @@ import '../../data/repositories/providers.dart';
 import '../feature_pages.dart';
 import 'study_tools_store.dart';
 
+IconData _subjectIcon(CurriculumSubject subject) {
+  final id = subject.id;
+  if (id.contains('math') || id.contains('calc') || id.contains('disc') || id.contains('stat')) {
+    return Icons.calculate_outlined;
+  }
+  if (id.contains('geom')) return Icons.hexagon_outlined;
+  if (id.contains('phys')) return Icons.bolt_rounded;
+  if (id.contains('chem')) return Icons.science_outlined;
+  if (id.contains('bio')) return Icons.biotech_outlined;
+  if (id.contains('geo')) return Icons.public_rounded;
+  if (id.contains('english')) return Icons.translate_rounded;
+  if (id.contains('arabic')) return Icons.menu_book_rounded;
+  if (id.contains('farsi') || id.contains('negaresh') || id.contains('fonoon')) {
+    return Icons.auto_stories_rounded;
+  }
+  if (id.contains('dini') || id.contains('payam') || id.contains('hedieh')) {
+    return Icons.mosque_outlined;
+  }
+  if (id.contains('hist') || id.contains('social') || id.contains('socio') || id.contains('hoviat')) {
+    return Icons.history_edu_rounded;
+  }
+  if (id.contains('logic') || id.contains('phil') || id.contains('psych')) {
+    return Icons.psychology_outlined;
+  }
+  if (id.contains('econ')) return Icons.trending_up_rounded;
+  if (id.contains('health') || id.contains('env')) return Icons.spa_outlined;
+  if (id.contains('media') || id.contains('tech')) return Icons.devices_outlined;
+  if (id.contains('art')) return Icons.palette_outlined;
+  return subject.group == CurriculumGroup.specialized
+      ? Icons.workspace_premium_outlined
+      : Icons.book_outlined;
+}
+
 class SyllabusPage extends ConsumerStatefulWidget {
   const SyllabusPage({super.key});
 
@@ -165,10 +198,7 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
                                       borderRadius: BorderRadius.circular(14),
                                     ),
                                     child: Icon(
-                                      subject.group ==
-                                              CurriculumGroup.specialized
-                                          ? Icons.science_outlined
-                                          : Icons.menu_book_rounded,
+                                      _subjectIcon(subject),
                                       color: scheme.primary,
                                     ),
                                   ),
@@ -265,7 +295,15 @@ class _SubjectChaptersView extends ConsumerWidget {
       children: [
         FilledButton.icon(
           key: const Key('syllabus-start-timer'),
-          onPressed: () => openFeaturePage(context, ref, 'studyTimer'),
+          onPressed: () async {
+            await ref.read(studyTimerProvider.notifier).configure(
+              mode: 'pomodoro',
+              subject: subject.title,
+            );
+            if (context.mounted) {
+              openFeaturePage(context, ref, 'studyTimer');
+            }
+          },
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(
             english

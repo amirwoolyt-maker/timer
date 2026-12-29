@@ -30,6 +30,7 @@ class MoreGrid extends ConsumerWidget {
     ('smartAlarm', 'بیدار شو!', 'آلارم هوشمند', Icons.wb_sunny_rounded),
     ('period', 'چرخه سلامت', 'پایش چرخه شخصی', Icons.spa_rounded),
     ('profile', 'پروفایل', '', Icons.person_rounded),
+    ('syllabus', 'مسیر کتاب‌ها', 'فصل‌ها و پیشرفت', Icons.auto_stories_rounded),
   ];
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -54,6 +55,7 @@ class MoreGrid extends ConsumerWidget {
       'Smart alarm',
       'Cycle tracker',
       'Profile',
+      'Books & chapters',
     ];
     const englishDescriptions = [
       'Stats and progress',
@@ -72,6 +74,7 @@ class MoreGrid extends ConsumerWidget {
       'Math challenge alarm',
       'Cycle tracking',
       '',
+      'Chapters & progress',
     ];
     final showCycle = isCycleTrackerAllowed(
       profilePreference(ref, 'profile.gender'),
@@ -81,7 +84,7 @@ class MoreGrid extends ConsumerWidget {
         fa: 'مطالعه و برنامه‌ریزی',
         en: 'Study & planning',
         color: primary,
-        indices: const [0, 1, 2, 4, 6],
+        indices: const [0, 1, 2, 4, 6, 16],
       ),
       (
         fa: 'منابع و دانشگاه',

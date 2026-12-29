@@ -872,7 +872,7 @@ class _CurvedStudyChart extends StatelessWidget {
                       child: Text(
                         english
                             ? '${selected.axisLabel}: ${selected.minutes} min'
-                            : '${selected.axisLabel}: ${faDigits(selected.minutes)} دقیقه',
+                            : '${selected.captionLabel.split(' ').first}: ${faDigits(selected.minutes)} دقیقه',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

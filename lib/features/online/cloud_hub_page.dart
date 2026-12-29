@@ -23,6 +23,113 @@ class CloudHubPage extends ConsumerStatefulWidget {
   ConsumerState<CloudHubPage> createState() => _CloudHubPageState();
 }
 
+class _SignedOutCommunityCard extends StatelessWidget {
+  const _SignedOutCommunityCard({
+    required this.english,
+    required this.onSignIn,
+  });
+
+  final bool english;
+  final VoidCallback onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted = AppColors.mutedOf(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
+        child: Container(
+          key: const Key('community-signed-out-card'),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: (theme.bottomSheetTheme.backgroundColor ?? scheme.surface)
+                .withValues(alpha: .9),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: scheme.primary.withValues(alpha: .28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: .16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.groups_rounded,
+                    size: 30,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                english ? 'Rahyar Community' : 'جمع همراهان راهیار',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                english
+                    ? 'Sign in to join study rooms, leaderboards, and discussion groups.'
+                    : 'برای پیوستن به اتاق‌های مطالعه، جدول برترین‌ها و گفت‌وگو با هم‌مسیرها وارد حساب شو.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: muted, height: 1.55),
+              ),
+              const SizedBox(height: 16),
+              _benefit(
+                scheme.primary,
+                Icons.emoji_events_outlined,
+                english ? 'Weekly Top-10 subject leaderboards' : 'رقابت هفتگی ۱۰ نفر برتر هر درس',
+              ),
+              const SizedBox(height: 8),
+              _benefit(
+                scheme.primary,
+                Icons.meeting_room_outlined,
+                english ? 'Focus rooms & peer accountability' : 'اتاق‌های مطالعه و همراهی روزانه',
+              ),
+              const SizedBox(height: 8),
+              _benefit(
+                scheme.primary,
+                Icons.cloud_done_outlined,
+                english ? 'Automatic cloud backup across devices' : 'پشتیبان‌گیری خودکار اطلاعات در فضای ابری',
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                key: const Key('community-sign-in-cta'),
+                onPressed: onSignIn,
+                icon: const Icon(Icons.login_rounded, size: 18),
+                label: Text(
+                  english ? 'Sign in or create account' : 'ورود یا ساخت حساب',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _benefit(Color color, IconData icon, String text) => Row(
+    children: [
+      Icon(icon, size: 18, color: color),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(text, style: const TextStyle(fontSize: 12.5)),
+      ),
+    ],
+  );
+}
+
 class _CloudHubPageState extends ConsumerState<CloudHubPage> {
   final _body = TextEditingController();
   bool _busy = false;
@@ -156,7 +263,19 @@ class _CloudHubPageState extends ConsumerState<CloudHubPage> {
             ),
           ),
           data: (user) {
-            if (user == null) return const AccountPage();
+            if (user == null) {
+              return _SignedOutCommunityCard(
+                english: english,
+                onSignIn: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SceneScaffold(
+                      title: english ? 'Account' : 'حساب کاربری',
+                      body: const AccountPage(),
+                    ),
+                  ),
+                ),
+              );
+            }
             final isOffline = user.isOffline;
             final rows = ref.watch(cloudFeedProvider(_feed));
             return RefreshIndicator(

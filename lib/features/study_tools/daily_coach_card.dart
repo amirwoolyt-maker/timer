@@ -491,7 +491,16 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
               children: [
                 FilledButton.icon(
                   key: const Key('compass-start-btn'),
-                  onPressed: () => openFeaturePage(context, ref, 'studyTimer'),
+                  onPressed: () async {
+                    await ref.read(studyTimerProvider.notifier).configure(
+                      mode: 'pomodoro',
+                      workMinutes: active.recommendedMinutes,
+                      subject: active.subject.title,
+                    );
+                    if (context.mounted) {
+                      openFeaturePage(context, ref, 'studyTimer');
+                    }
+                  },
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -690,7 +699,7 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
                   child: Text(
                     e
                         ? 'Next 6h: $nextSixHoursCount due · Today: $todayDone/${todayTasks.length} done'
-                        : '۶ ساعت آینده: ${faDigits(nextSixHoursCount)} کار نزدیک · امروز: ${faDigits(todayDone)} از ${faDigits(todayTasks.length)} انجام‌شده',
+                        : '۶ ساعت آینده: ${faDigits(nextSixHoursCount)} کار · امروز: ${faDigits(todayDone)}/${faDigits(todayTasks.length)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10.5, color: muted),

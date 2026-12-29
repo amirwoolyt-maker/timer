@@ -317,6 +317,8 @@ void main() {
 
     // Tap checkbox twice rapidly without settling in between
     final checkbox = find.byType(Checkbox).first;
+    await tester.ensureVisible(checkbox);
+    await tester.pumpAndSettle();
     await tester.tap(checkbox);
     await tester.tap(checkbox);
     await tester.runAsync(

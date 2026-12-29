@@ -1702,76 +1702,73 @@ class _Greeting extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Flexible(
-                child: InkWell(
-                  key: const Key('tasks-open-xp-rules'),
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => showXpRulesSheet(context, ref),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
+              InkWell(
+                key: const Key('tasks-open-xp-rules'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => showXpRulesSheet(context, ref),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .24),
                     ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .16),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: .24),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.bolt_rounded,
+                        size: 13,
+                        color: Color(0xFFFDE68A),
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.bolt_rounded,
-                          size: 13,
-                          color: Color(0xFFFDE68A),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Directionality(
-                            textDirection: english
-                                ? TextDirection.ltr
-                                : Directionality.of(context),
-                            child: Text(
-                              english ? '$xp XP' : '${faDigits(xp)} امتیاز',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                              ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Directionality(
+                          textDirection: english
+                              ? TextDirection.ltr
+                              : Directionality.of(context),
+                          child: Text(
+                            english ? '$xp XP' : '${faDigits(xp)} امتیاز',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
               const DDayBadge(onDarkHero: true),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  snapshot.isMaxLevel
-                      ? (english
-                            ? 'Lv.$level · Max'
-                            : 'سطح ${faDigits(level)} · حداکثر')
-                      : (english
-                            ? 'Lv.$level · $percent%'
-                            : 'سطح ${faDigits(level)} · \u2066${faDigits(percent)}٪\u2069'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: .92),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
+              Text(
+                snapshot.isMaxLevel
+                    ? (english
+                          ? 'Lv.$level · Max'
+                          : 'سطح ${faDigits(level)} · حداکثر')
+                    : (english
+                          ? 'Lv.$level · $percent%'
+                          : 'سطح ${faDigits(level)} · \u2066${faDigits(percent)}٪\u2069'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: .92),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

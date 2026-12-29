@@ -1733,12 +1733,12 @@ class _TimerSmartGuardsCard extends ConsumerWidget {
             SwitchListTile(
               key: const Key('timer-auto-focus-toggle'),
               dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
               value: timerPrefs.autoFocusLock,
               onChanged: (v) => saveTimerPrefs(
                 ref.read(databaseProvider),
                 timerPrefs.copyWith(autoFocusLock: v),
               ),
-              secondary: Icon(Icons.lock_clock_rounded, color: primary, size: 20),
               title: Text(
                 english
                     ? 'Auto-enable Focus Mode'

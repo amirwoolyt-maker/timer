@@ -16,6 +16,7 @@ abstract final class StudyToolPrefKeys {
   static const String syllabusProgress = 'tools.syllabusProgress';
   static const String dailyMit = 'tools.dailyMit';
   static const String studyGoal = 'tools.studyGoal';
+  static const String compassState = 'tools.compassState';
 }
 
 /// Default anti-cheat cap for stopwatch (free study) sessions.
@@ -492,4 +493,65 @@ Future<void> toggleSyllabusSubtopic(
   );
   map[subtopicKey] = updated.toJson();
   await _writeStudyPref(db, StudyToolPrefKeys.syllabusProgress, jsonEncode(map));
+}
+
+@immutable
+class CompassFeedbackState {
+  const CompassFeedbackState({
+    this.snoozedUntilMs = 0,
+    this.likedSubjectIds = const [],
+    this.dislikedSubjectIds = const [],
+  });
+
+  final int snoozedUntilMs;
+  final List<String> likedSubjectIds;
+  final List<String> dislikedSubjectIds;
+
+  bool isSnoozed([DateTime? now]) =>
+      snoozedUntilMs > (now ?? DateTime.now()).millisecondsSinceEpoch;
+
+  Map<String, dynamic> toJson() => {
+    if (snoozedUntilMs > 0) 'snoozedUntilMs': snoozedUntilMs,
+    if (likedSubjectIds.isNotEmpty) 'liked': likedSubjectIds,
+    if (dislikedSubjectIds.isNotEmpty) 'disliked': dislikedSubjectIds,
+  };
+
+  factory CompassFeedbackState.fromJson(Map<String, dynamic> json) =>
+      CompassFeedbackState(
+        snoozedUntilMs: (json['snoozedUntilMs'] as num?)?.toInt() ?? 0,
+        likedSubjectIds: (json['liked'] is List)
+            ? (json['liked'] as List).map((e) => '$e').toList()
+            : const [],
+        dislikedSubjectIds: (json['disliked'] is List)
+            ? (json['disliked'] as List).map((e) => '$e').toList()
+            : const [],
+      );
+}
+
+CompassFeedbackState loadCompassState(List<AppPreference> prefs) {
+  for (final pref in prefs) {
+    if (pref.key != StudyToolPrefKeys.compassState ||
+        pref.value.trim().isEmpty) {
+      continue;
+    }
+    try {
+      final decoded = jsonDecode(pref.value);
+      if (decoded is Map) {
+        return CompassFeedbackState.fromJson(
+          Map<String, dynamic>.from(decoded),
+        );
+      }
+    } catch (_) {
+      return const CompassFeedbackState();
+    }
+  }
+  return const CompassFeedbackState();
+}
+
+Future<void> saveCompassState(AppDatabase db, CompassFeedbackState state) async {
+  await _writeStudyPref(
+    db,
+    StudyToolPrefKeys.compassState,
+    jsonEncode(state.toJson()),
+  );
 }

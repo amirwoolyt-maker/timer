@@ -57,6 +57,18 @@ Future<void> showReportCardSheet(
       prefs.where((p) => p.key == key).firstOrNull?.value.trim() ?? '';
   final userName = prefValue('profile.name');
   final grade = prefValue('profile.grade');
+  final gradeLabel = switch (grade) {
+    'elementary' => english ? 'Elementary' : 'ابتدایی',
+    '7' => english ? 'Grade 7' : 'پایه هفتم',
+    '8' => english ? 'Grade 8' : 'پایه هشتم',
+    '9' => english ? 'Grade 9' : 'پایه نهم',
+    '10' => english ? 'Grade 10' : 'پایه دهم',
+    '11' => english ? 'Grade 11' : 'پایه یازدهم',
+    '12' => english ? 'Grade 12' : 'پایه دوازدهم',
+    'graduate' => english ? 'Graduate' : 'فارغ‌التحصیل',
+    'student' => english ? 'University' : 'دانشجو',
+    _ => grade,
+  };
   final track = prefValue('profile.subject');
 
   final xp = ref.read(unifiedXpSnapshotProvider);
@@ -72,7 +84,7 @@ Future<void> showReportCardSheet(
           ? (english ? 'Rahyar Student' : 'کاربر راهیار')
           : userName,
       subtitle: [
-        if (grade.isNotEmpty) grade,
+        if (gradeLabel.isNotEmpty) gradeLabel,
         if (track.isNotEmpty) track,
       ].join(' · '),
       dateLabel: formatJalali(now, english: english),
@@ -223,7 +235,7 @@ class _ReportCardSheetContentState extends State<_ReportCardSheetContent> {
                 children: [
                   Expanded(
                     child: Text(
-                      e ? 'Study report card' : 'گزارش‌کار گرافیکی راهیار',
+                      e ? 'Rahyar study report' : 'کارنامه مطالعه راهیار',
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,

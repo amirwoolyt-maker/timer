@@ -180,8 +180,8 @@ Future<void> showDDaySheet(BuildContext context, WidgetRef ref) async {
                           Expanded(
                             child: Text(
                               english
-                                  ? 'Exam D-Day countdown'
-                                  : 'روزشمار کنکور / امتحان (D-Day)',
+                                  ? 'Exam countdown'
+                                  : 'شمارشگر روز موعود',
                               style: const TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,

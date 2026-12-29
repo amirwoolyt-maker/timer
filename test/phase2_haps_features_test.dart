@@ -191,6 +191,26 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.text('درخت فصل‌ها و کتاب‌ها'), findsOneWidget);
+    expect(find.text('مسیر کتاب‌ها و فصل‌ها'), findsOneWidget);
+  });
+
+  test('CompassFeedbackState persists snooze and like/dislike preferences', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final until = DateTime.now().add(const Duration(hours: 2));
+    await saveCompassState(
+      db,
+      CompassFeedbackState(
+        snoozedUntilMs: until.millisecondsSinceEpoch,
+        likedSubjectIds: const ['taj-10-bio'],
+        dislikedSubjectIds: const ['g10-farsi'],
+      ),
+    );
+    final rows = await db.select(db.appPreferences).get();
+    final loaded = loadCompassState(rows);
+    expect(loaded.isSnoozed(), isTrue);
+    expect(loaded.likedSubjectIds, contains('taj-10-bio'));
+    expect(loaded.dislikedSubjectIds, contains('g10-farsi'));
   });
 }

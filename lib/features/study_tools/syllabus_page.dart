@@ -63,23 +63,44 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
     final scheme = Theme.of(context).colorScheme;
     final muted = AppColors.mutedOf(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          selected == null
-              ? (english ? 'Textbook syllabus' : 'درخت فصل‌ها و کتاب‌ها')
-              : (english ? selected.titleEn : selected.title),
-        ),
-        leading: selected != null
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => setState(() => _selectedSubjectId = null),
-              )
-            : null,
-      ),
-      body: SafeArea(
-        child: selected == null
-            ? ListView(
+    return Material(
+      color: Colors.transparent,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Row(
+                children: [
+                  if (selected != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: () =>
+                          setState(() => _selectedSubjectId = null),
+                    ),
+                  Expanded(
+                    child: Text(
+                      selected == null
+                          ? (english
+                                ? 'Books & chapters'
+                                : 'مسیر کتاب‌ها و فصل‌ها')
+                          : (english ? selected.titleEn : selected.title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: selected == null
+                  ? ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                 children: [
                   Text(
@@ -214,6 +235,9 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
                 completedKeys: completedKeys,
                 english: english,
               ),
+            ),
+          ],
+        ),
       ),
     );
   }

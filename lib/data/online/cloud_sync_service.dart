@@ -126,6 +126,7 @@ class CloudSyncService {
     'tools.syllabusProgress',
     'tools.dailyMit',
     'tools.studyGoal',
+    'tools.compassState',
     'study.testLogs',
     'tools.trash',
     'tools.templates',

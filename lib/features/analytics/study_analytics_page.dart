@@ -527,8 +527,8 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
               icon: const Icon(Icons.playlist_add_rounded, size: 18),
               label: Text(
                 english
-                    ? 'Bulk log'
-                    : 'ثبت یکجای روز / گزارش دستی',
+                    ? 'Daily log'
+                    : 'ثبت گزارش روزانه',
               ),
             ),
             OutlinedButton.icon(
@@ -549,7 +549,7 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
                 ),
               ),
               icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-              label: Text(english ? 'Report & PDF' : 'گزارش‌کار و PDF'),
+              label: Text(english ? 'Study report' : 'کارنامه و فایل چاپی'),
             ),
           ],
         ),

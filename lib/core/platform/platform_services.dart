@@ -74,14 +74,23 @@ abstract final class PlatformServices {
   static Future<void> unscheduleAlarm(String id) async =>
       _invoke<void>('unscheduleAlarm', {'id': id});
   static Future<String?> pendingAlarmId() => _invoke<String>('pendingAlarmId');
+  static Future<bool> isPendingAlarmTest() async =>
+      await _invoke<bool>('isPendingAlarmTest') ?? false;
   static Future<String?> pendingAlarmError() =>
       _invoke<String>('pendingAlarmError');
   static Future<void> stopAlarm(String id) async =>
       _invoke<void>('stopAlarm', {'id': id});
   static Future<bool> startAlarmPreview(String id) async =>
       await _invoke<bool>('startAlarmPreview', {'id': id}) ?? false;
-  static Future<bool> startAlarmChallenge(String id) async =>
-      await _invoke<bool>('startAlarmChallenge', {'id': id}) ?? false;
+  static Future<bool> startAlarmChallenge(
+    String id, {
+    bool isTest = false,
+  }) async =>
+      await _invoke<bool>('startAlarmChallenge', {
+        'id': id,
+        if (isTest) 'isTest': true,
+      }) ??
+      false;
   static Future<void> stopAlarmPreview(String id) async =>
       _invoke<void>('stopAlarmPreview', {'id': id});
   static Future<bool> requestAlarmPermissions({bool fullScreen = true}) async =>

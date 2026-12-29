@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -48,31 +49,44 @@ String _formatTwoDigits(int value, {required bool english}) {
   return english ? padded : faDigits(padded);
 }
 
-class _BubbleSpec {
-  const _BubbleSpec({
-    required this.cx,
-    required this.cy,
-    required this.rx,
-    required this.ry,
-    required this.radius,
+class _WaterBubble {
+  _WaterBubble({
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.baseRadius,
     required this.phase,
-    required this.speed,
     required this.colorIndex,
-  });
+  }) : radius = baseRadius;
 
-  final double cx;
-  final double cy;
-  final double rx;
-  final double ry;
-  final double radius;
+  double x;
+  double y;
+  double vx;
+  double vy;
+  final double baseRadius;
+  double radius;
   final double phase;
-  final double speed;
   final int colorIndex;
+
+  // Damped spring oscillator for realistic squash-and-stretch wobble on bumps.
+  double wobble = 0.0;
+  double wobbleVel = 0.0;
+  double wobbleAngle = 0.0;
+
+  double get mass => radius * radius;
+
+  void impulseWobble(double amount, double angle) {
+    wobbleVel = (wobbleVel + amount).clamp(-2.8, 2.8);
+    wobbleAngle = angle;
+  }
 }
 
-/// Animated connecting-bubble (metaball) background strictly clipped to its
-/// enclosing frame. Bubbles drift organically and join with smooth Bezier necks
-/// when close. Respects `MediaQuery.disableAnimationsOf(context)`.
+/// Realistic physics-driven water/soap bubbles strictly contained inside their
+/// frame. Complete spherical Fresnel bubbles float with buoyancy, water drag,
+/// elastic wall bounces, bubble-to-bubble momentum collisions, spring
+/// squash-and-stretch wobble, and luminous surface-tension sheen when close.
+/// Respects `MediaQuery.disableAnimationsOf(context)`.
 class BubbleMetaballField extends StatefulWidget {
   const BubbleMetaballField({
     this.borderRadius = BorderRadius.zero,
@@ -91,24 +105,230 @@ class BubbleMetaballField extends StatefulWidget {
 
 class _BubbleMetaballFieldState extends State<BubbleMetaballField>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 14),
-  );
+  late final Ticker _ticker = createTicker(_onTick);
+  final List<_WaterBubble> _bubbles = [];
+  final ValueNotifier<int> _frame = ValueNotifier<int>(0);
+  Size _lastSize = Size.zero;
+  Duration? _lastElapsed;
+  double _time = 0.0;
+  bool _reduceMotion = false;
+
+  void _initBubbles(Size size) {
+    _bubbles.clear();
+    final rng = math.Random(1337 + widget.seed * 97);
+    final minSide = math.min(size.width, size.height);
+    // Natural mix of hero, medium, and micro complete round bubbles.
+    const count = 11;
+    final radiiFactors = <double>[
+      0.088, 0.072, 0.068, 0.056, 0.050, 0.045, 0.038, 0.034, 0.028, 0.024, 0.020,
+    ];
+    for (var i = 0; i < count; i++) {
+      final r = (radiiFactors[i] * minSide).clamp(7.0, 34.0);
+      final pad = r + 4.0;
+      final spanW = math.max(1.0, size.width - pad * 2);
+      final spanH = math.max(1.0, size.height - pad * 2);
+      // Place bubbles evenly around edges and corners first so digits stay legible.
+      double px;
+      double py;
+      if (i < 4) {
+        final col = i.isEven ? 0.14 : 0.86;
+        final row = i < 2 ? 0.22 : 0.78;
+        px = pad + spanW * (col + (rng.nextDouble() - 0.5) * 0.18).clamp(0.0, 1.0);
+        py = pad + spanH * (row + (rng.nextDouble() - 0.5) * 0.20).clamp(0.0, 1.0);
+      } else {
+        px = pad + spanW * rng.nextDouble();
+        py = pad + spanH * rng.nextDouble();
+      }
+      final speed = 14.0 + rng.nextDouble() * 18.0;
+      final angle = rng.nextDouble() * math.pi * 2;
+      _bubbles.add(
+        _WaterBubble(
+          x: px,
+          y: py,
+          vx: math.cos(angle) * speed,
+          vy: math.sin(angle) * speed - 6.0,
+          baseRadius: r,
+          phase: rng.nextDouble() * math.pi * 2,
+          colorIndex: i % 3,
+        ),
+      );
+    }
+    // Give the static reduced-motion snapshot one gently kissing pair near a corner.
+    if (_bubbles.length >= 2) {
+      final a = _bubbles[0];
+      final b = _bubbles[1];
+      final pad = math.max(a.radius, b.radius) + 6.0;
+      a.x = pad + a.radius * 0.4;
+      a.y = pad + a.radius * 0.6;
+      b.x = a.x + a.radius + b.radius - 2.0;
+      b.y = a.y + b.radius * 0.35;
+    }
+    // Gently separate any accidental initial overlaps.
+    for (var pass = 0; pass < 4; pass++) {
+      _resolveCollisions(size, impartWobble: false);
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    if (_reduceMotion || _bubbles.isEmpty || _lastSize.isEmpty) {
+      _lastElapsed = elapsed;
+      return;
+    }
+    final prev = _lastElapsed;
+    _lastElapsed = elapsed;
+    if (prev == null) return;
+    final dt = ((elapsed - prev).inMicroseconds / 1e6).clamp(0.001, 0.05);
+    _time += dt;
+    _stepPhysics(_lastSize, dt);
+    _frame.value++;
+  }
+
+  void _stepPhysics(Size size, double dt) {
+    const dragPerSec = 0.94;
+    final drag = math.pow(dragPerSec, dt).toDouble();
+
+    for (final b in _bubbles) {
+      // Gentle underwater current sway + subtle breathing radius.
+      final swayX = math.sin(_time * 0.65 + b.phase) * 14.0;
+      final swayY = math.cos(_time * 0.48 + b.phase * 1.37) * 10.0 - 4.0;
+      b.vx += swayX * dt;
+      b.vy += swayY * dt;
+
+      // Soft speed cap keeps motion calm and liquid.
+      final speed = math.sqrt(b.vx * b.vx + b.vy * b.vy);
+      if (speed > 44.0) {
+        final scale = 44.0 / speed;
+        b.vx *= scale;
+        b.vy *= scale;
+      } else if (speed < 8.0) {
+        final boost = 1.0 + (8.0 - speed) * 0.08 * dt;
+        b.vx *= boost;
+        b.vy *= boost;
+      }
+
+      b.vx *= drag;
+      b.vy *= drag;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      // Subtle volume breathing.
+      b.radius = b.baseRadius * (1.0 + math.sin(_time * 1.15 + b.phase) * 0.03);
+
+      // Elastic damped wall bounces strictly inside the enclosing frame.
+      final pad = b.radius + 3.0;
+      if (b.x < pad) {
+        b.x = pad;
+        if (b.vx < 0) {
+          final impact = (-b.vx / 48.0).clamp(0.15, 0.9);
+          b.vx = -b.vx * 0.88;
+          b.impulseWobble(impact * 1.4, 0.0);
+        }
+      } else if (b.x > size.width - pad) {
+        b.x = math.max(pad, size.width - pad);
+        if (b.vx > 0) {
+          final impact = (b.vx / 48.0).clamp(0.15, 0.9);
+          b.vx = -b.vx * 0.88;
+          b.impulseWobble(impact * 1.4, 0.0);
+        }
+      }
+      if (b.y < pad) {
+        b.y = pad;
+        if (b.vy < 0) {
+          final impact = (-b.vy / 48.0).clamp(0.15, 0.9);
+          b.vy = -b.vy * 0.86;
+          b.impulseWobble(impact * 1.4, math.pi / 2);
+        }
+      } else if (b.y > size.height - pad) {
+        b.y = math.max(pad, size.height - pad);
+        if (b.vy > 0) {
+          final impact = (b.vy / 48.0).clamp(0.15, 0.9);
+          b.vy = -b.vy * 0.88;
+          b.impulseWobble(impact * 1.4, math.pi / 2);
+        }
+      }
+
+      // Spring-damper squash-and-stretch wobble integration.
+      const stiffness = 36.0;
+      const damping = 5.4;
+      final accel = -stiffness * b.wobble - damping * b.wobbleVel;
+      b.wobbleVel += accel * dt;
+      b.wobble = (b.wobble + b.wobbleVel * dt).clamp(-0.085, 0.085);
+    }
+
+    _resolveCollisions(size, impartWobble: true);
+  }
+
+  void _resolveCollisions(Size size, {required bool impartWobble}) {
+    for (var i = 0; i < _bubbles.length; i++) {
+      for (var j = i + 1; j < _bubbles.length; j++) {
+        final a = _bubbles[i];
+        final b = _bubbles[j];
+        final dx = b.x - a.x;
+        final dy = b.y - a.y;
+        final distSq = dx * dx + dy * dy;
+        final minDist = a.radius + b.radius + 1.0;
+        if (distSq >= minDist * minDist || distSq < 0.0001) continue;
+
+        final dist = math.sqrt(distSq);
+        final nx = dx / dist;
+        final ny = dy / dist;
+        final overlap = minDist - dist;
+        final totalMass = a.mass + b.mass;
+        final ratioA = b.mass / totalMass;
+        final ratioB = a.mass / totalMass;
+
+        // Soft positional separation keeps every sphere intact & round.
+        a.x -= nx * overlap * ratioA * 0.85;
+        a.y -= ny * overlap * ratioA * 0.85;
+        b.x += nx * overlap * ratioB * 0.85;
+        b.y += ny * overlap * ratioB * 0.85;
+
+        // Relative velocity along contact normal.
+        final rvx = b.vx - a.vx;
+        final rvy = b.vy - a.vy;
+        final velAlongNormal = rvx * nx + rvy * ny;
+        if (velAlongNormal < 0) {
+          const restitution = 0.84;
+          final jImpulse = -(1 + restitution) * velAlongNormal / (1 / a.mass + 1 / b.mass);
+          a.vx -= (jImpulse / a.mass) * nx;
+          a.vy -= (jImpulse / a.mass) * ny;
+          b.vx += (jImpulse / b.mass) * nx;
+          b.vy += (jImpulse / b.mass) * ny;
+          if (impartWobble) {
+            final angle = math.atan2(ny, nx);
+            final kick = (-velAlongNormal / 42.0).clamp(0.18, 0.95);
+            a.impulseWobble(kick * 1.15, angle);
+            b.impulseWobble(kick * 1.15, angle);
+          }
+        }
+      }
+    }
+    // Re-clamp defensively against frame bounds.
+    for (final b in _bubbles) {
+      final pad = b.radius + 3.0;
+      b.x = b.x.clamp(pad, math.max(pad, size.width - pad)).toDouble();
+      b.y = b.y.clamp(pad, math.max(pad, size.height - pad)).toDouble();
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.stop();
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) {
+      if (_ticker.isActive) _ticker.stop();
+    } else {
+      if (!_ticker.isActive) {
+        _lastElapsed = null;
+        _ticker.start();
+      }
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
+    _frame.dispose();
     super.dispose();
   }
 
@@ -116,28 +336,45 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final alphaBase = (dark ? 0.24 : 0.20) * widget.intensity.clamp(0.2, 1.3);
-    final colors = [
-      scheme.primary.withValues(alpha: alphaBase),
-      scheme.tertiary.withValues(alpha: alphaBase * 0.86),
-      scheme.secondary.withValues(alpha: alphaBase * 0.78),
-    ];
+    final strength = widget.intensity.clamp(0.35, 1.25);
 
     return IgnorePointer(
       child: RepaintBoundary(
         child: ClipRRect(
           borderRadius: widget.borderRadius,
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) => CustomPaint(
-              painter: _BubbleMetaballPainter(
-                progress: _controller.value,
-                colors: colors,
-                dark: dark,
-                seed: widget.seed,
-              ),
-              size: Size.infinite,
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final size = Size(
+                constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
+                constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
+              );
+              if (size.width > 8 && size.height > 8 && _bubbles.isEmpty) {
+                _lastSize = size;
+                _initBubbles(size);
+              } else if (size.width > 8 &&
+                  size.height > 8 &&
+                  ((_lastSize.width - size.width).abs() > 1 ||
+                      (_lastSize.height - size.height).abs() > 1)) {
+                _lastSize = size;
+                for (final b in _bubbles) {
+                  final pad = b.radius + 3.0;
+                  b.x = b.x.clamp(pad, math.max(pad, size.width - pad)).toDouble();
+                  b.y = b.y.clamp(pad, math.max(pad, size.height - pad)).toDouble();
+                }
+              }
+              return CustomPaint(
+                painter: _WaterBubblePainter(
+                  repaint: _frame,
+                  bubbles: _bubbles,
+                  primary: scheme.primary,
+                  tertiary: scheme.tertiary,
+                  secondary: scheme.secondary,
+                  dark: dark,
+                  strength: strength,
+                ),
+                size: Size.infinite,
+              );
+            },
           ),
         ),
       ),
@@ -145,145 +382,194 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
   }
 }
 
-class _BubbleMetaballPainter extends CustomPainter {
-  const _BubbleMetaballPainter({
-    required this.progress,
-    required this.colors,
+class _WaterBubblePainter extends CustomPainter {
+  _WaterBubblePainter({
+    required Listenable repaint,
+    required this.bubbles,
+    required this.primary,
+    required this.tertiary,
+    required this.secondary,
     required this.dark,
-    required this.seed,
-  });
+    required this.strength,
+  }) : super(repaint: repaint);
 
-  final double progress;
-  final List<Color> colors;
+  final List<_WaterBubble> bubbles;
+  final Color primary;
+  final Color tertiary;
+  final Color secondary;
   final bool dark;
-  final int seed;
+  final double strength;
 
-  static const _specs = <_BubbleSpec>[
-    _BubbleSpec(cx: 0.16, cy: 0.22, rx: 0.12, ry: 0.10, radius: 0.19, phase: 0.0, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.30, cy: 0.30, rx: 0.14, ry: 0.10, radius: 0.14, phase: 1.1, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.84, cy: 0.20, rx: 0.12, ry: 0.11, radius: 0.17, phase: 2.3, speed: 1.0, colorIndex: 1),
-    _BubbleSpec(cx: 0.74, cy: 0.36, rx: 0.11, ry: 0.12, radius: 0.12, phase: 3.1, speed: 2.0, colorIndex: 1),
-    _BubbleSpec(cx: 0.18, cy: 0.78, rx: 0.13, ry: 0.10, radius: 0.16, phase: 4.2, speed: 1.0, colorIndex: 2),
-    _BubbleSpec(cx: 0.50, cy: 0.62, rx: 0.15, ry: 0.12, radius: 0.15, phase: 5.0, speed: 1.0, colorIndex: 0),
-    _BubbleSpec(cx: 0.82, cy: 0.78, rx: 0.11, ry: 0.10, radius: 0.16, phase: 0.7, speed: 2.0, colorIndex: 2),
-  ];
+  static const _aquaHint = Color(0xFF7DD3FC);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final base = math.min(size.width, size.height);
-    final t = progress * math.pi * 2;
-    final centers = <Offset>[];
-    final radii = <double>[];
+    if (size.isEmpty || bubbles.isEmpty) return;
 
-    for (var i = 0; i < _specs.length; i++) {
-      final s = _specs[i];
-      final r = (s.radius * base).clamp(16.0, 88.0);
-      final phase = s.phase + seed * 0.73;
-      final rawX = (s.cx + math.sin(t * s.speed + phase) * s.rx) * size.width;
-      final rawY = (s.cy + math.cos(t * s.speed + phase * 1.17) * s.ry) * size.height;
-      // Keep every bubble strictly inside container bounds (including soft blur halo).
-      final pad = r + 10.0;
-      final x = rawX.clamp(pad, math.max(pad, size.width - pad)).toDouble();
-      final y = rawY.clamp(pad, math.max(pad, size.height - pad)).toDouble();
-      centers.add(Offset(x, y));
-      radii.add(r);
-    }
+    final palette = [
+      Color.lerp(primary, _aquaHint, 0.35)!,
+      Color.lerp(tertiary, _aquaHint, 0.28)!,
+      Color.lerp(secondary, primary, 0.45)!,
+    ];
 
-    // Group metaballs by color so overlapping circles and concave Bezier necks
-    // melt into one silky organic shape inside each saved layer (zero harsh seams).
-    final colorGroups = <int, List<int>>{};
-    for (var i = 0; i < _specs.length; i++) {
-      colorGroups.putIfAbsent(_specs[i].colorIndex, () => []).add(i);
-    }
-
-    for (final entry in colorGroups.entries) {
-      final color = colors[entry.key];
-      final group = entry.value;
-      final groupPath = Path();
-      for (final i in group) {
-        groupPath.addOval(Rect.fromCircle(center: centers[i], radius: radii[i]));
+    // 1. Subtle luminous water meniscus sheen when two complete bubbles kiss/approach.
+    for (var i = 0; i < bubbles.length; i++) {
+      for (var j = i + 1; j < bubbles.length; j++) {
+        final a = bubbles[i];
+        final b = bubbles[j];
+        final dx = b.x - a.x;
+        final dy = b.y - a.y;
+        final dist = math.sqrt(dx * dx + dy * dy);
+        final reach = a.radius + b.radius + 20.0;
+        if (dist <= 0.1 || dist >= reach) continue;
+        final prox = (1.0 - (dist / reach)).clamp(0.0, 1.0);
+        final t = a.radius / (a.radius + b.radius);
+        final contact = Offset(a.x + dx * t, a.y + dy * t);
+        final filmRadius = (math.min(a.radius, b.radius) * 0.55) * (0.65 + 0.35 * prox);
+        final glowColor = Color.lerp(
+          palette[a.colorIndex],
+          palette[b.colorIndex],
+          0.5,
+        )!;
+        canvas.drawCircle(
+          contact,
+          filmRadius,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                Colors.white.withValues(alpha: (dark ? 0.18 : 0.32) * prox * strength),
+                glowColor.withValues(alpha: (dark ? 0.14 : 0.18) * prox * strength),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.45, 1.0],
+            ).createShader(Rect.fromCircle(center: contact, radius: filmRadius)),
+        );
       }
-      // Add smooth concave tangent necks connecting nearby bubbles in the same cluster.
-      for (var a = 0; a < group.length; a++) {
-        for (var b = a + 1; b < group.length; b++) {
-          final i = group[a];
-          final j = group[b];
-          final bridge = _metaballNeck(centers[i], radii[i], centers[j], radii[j]);
-          if (bridge != null) {
-            groupPath.addPath(bridge, Offset.zero);
-          }
-        }
-      }
-      // Softly draw the merged organic shape using a gentle blur for a liquid-glass glow.
-      canvas.drawPath(
-        groupPath,
-        Paint()
-          ..color = color
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
-      );
-      canvas.drawPath(
-        groupPath,
-        Paint()..color = color.withValues(alpha: color.a * 0.42),
-      );
     }
 
-    // Delicate glossy floating micro-bubbles (no harsh outlines crossing text).
-    final speckColor = Colors.white.withValues(alpha: dark ? 0.14 : 0.34);
-    for (var i = 0; i < centers.length; i++) {
-      final c = centers[i];
-      final r = radii[i] * 0.24;
-      final angle = t * (i.isEven ? 1 : -1) + i * 1.1;
-      final offset = Offset(math.cos(angle) * radii[i] * 0.65, math.sin(angle) * radii[i] * 0.65);
-      final bubblePos = Offset(
-        (c.dx + offset.dx).clamp(r + 6.0, math.max(r + 6.0, size.width - r - 6.0)).toDouble(),
-        (c.dy + offset.dy).clamp(r + 6.0, math.max(r + 6.0, size.height - r - 6.0)).toDouble(),
-      );
+    // 2. Render every bubble as a crisp, complete, optical Fresnel water sphere.
+    for (final b in bubbles) {
+      final r = b.radius;
+      final tint = palette[b.colorIndex];
+      final shimmer = Color.lerp(tint, Colors.white, dark ? 0.45 : 0.25)!;
+      final edgeAlpha = (dark ? 0.32 : 0.28) * strength;
+
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      if (b.wobble.abs() > 0.002) {
+        canvas.rotate(b.wobbleAngle);
+        canvas.scale(1.0 + b.wobble, 1.0 - b.wobble);
+        canvas.rotate(-b.wobbleAngle);
+      }
+
+      final rect = Rect.fromCircle(center: Offset.zero, radius: r);
+
+      // (a) Crystal-clear Fresnel body (transparent center, tinted inner wall)
       canvas.drawCircle(
-        bubblePos,
+        Offset.zero,
         r,
         Paint()
           ..shader = RadialGradient(
-            center: const Alignment(-0.35, -0.35),
+            center: const Alignment(-0.18, -0.18),
+            radius: 1.0,
             colors: [
-              speckColor,
-              colors[_specs[i].colorIndex].withValues(alpha: dark ? 0.08 : 0.12),
               Colors.transparent,
+              tint.withValues(alpha: (dark ? 0.03 : 0.04) * strength),
+              tint.withValues(alpha: (dark ? 0.13 : 0.12) * strength),
+              shimmer.withValues(alpha: edgeAlpha),
             ],
-            stops: const [0.0, 0.55, 1.0],
-          ).createShader(Rect.fromCircle(center: bubblePos, radius: r)),
+            stops: const [0.0, 0.56, 0.84, 1.0],
+          ).createShader(rect),
       );
+
+      // (b) Subtle iridescent soap-film ring along inner perimeter
+      canvas.drawCircle(
+        Offset.zero,
+        r - 1.2,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (r * 0.11).clamp(1.2, 3.0)
+          ..shader = SweepGradient(
+            colors: [
+              _aquaHint.withValues(alpha: (dark ? 0.16 : 0.18) * strength),
+              primary.withValues(alpha: (dark ? 0.18 : 0.16) * strength),
+              tertiary.withValues(alpha: (dark ? 0.15 : 0.14) * strength),
+              Colors.white.withValues(alpha: (dark ? 0.20 : 0.34) * strength),
+              _aquaHint.withValues(alpha: (dark ? 0.16 : 0.18) * strength),
+            ],
+          ).createShader(rect),
+      );
+
+      // (c) Crisp outer water-glass rim
+      canvas.drawCircle(
+        Offset.zero,
+        r - 0.5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r >= 18 ? 1.15 : 0.9
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: (dark ? 0.42 : 0.65) * strength),
+              tint.withValues(alpha: (dark ? 0.20 : 0.26) * strength),
+              shimmer.withValues(alpha: (dark ? 0.30 : 0.42) * strength),
+            ],
+          ).createShader(rect),
+      );
+
+      // (d) Lower-right caustic bounce crescent (refracted light exiting bottom of bubble)
+      if (r >= 10) {
+        final bounceRect = Rect.fromCircle(
+          center: Offset.zero,
+          radius: r * 0.78,
+        );
+        canvas.drawArc(
+          bounceRect,
+          0.32,
+          1.12,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = (r * 0.085).clamp(1.0, 2.2)
+            ..color = Color.lerp(Colors.white, _aquaHint, 0.35)!
+                .withValues(alpha: (dark ? 0.22 : 0.36) * strength),
+        );
+      }
+
+      // (e) Sharp upper-left glossy window specular highlight + crisp droplet dot
+      canvas.save();
+      canvas.translate(-r * 0.36, -r * 0.38);
+      canvas.rotate(-0.68);
+      final glintW = (r * 0.42).clamp(3.2, 13.0);
+      final glintH = (r * 0.19).clamp(1.6, 5.6);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: glintW, height: glintH),
+        Paint()
+          ..color = Colors.white.withValues(alpha: (dark ? 0.56 : 0.78) * strength),
+      );
+      canvas.restore();
+
+      if (r >= 12) {
+        canvas.drawCircle(
+          Offset(-r * 0.16, -r * 0.55),
+          (r * 0.075).clamp(1.0, 2.4),
+          Paint()
+            ..color = Colors.white.withValues(alpha: (dark ? 0.48 : 0.70) * strength),
+        );
+      }
+
+      canvas.restore();
     }
   }
 
-  Path? _metaballNeck(Offset c1, double r1, Offset c2, double r2) {
-    final diff = c2 - c1;
-    final d = diff.distance;
-    final maxDist = (r1 + r2) * 1.85;
-    if (d <= (r1 - r2).abs() || d >= maxDist || d <= 1.0) return null;
-    final unit = diff / d;
-    final normal = Offset(-unit.dy, unit.dx);
-    final t = ((d - (r1 + r2) * 0.35) / (maxDist - (r1 + r2) * 0.35)).clamp(0.0, 1.0);
-    final pinch = 0.72 - 0.52 * t;
-    final p1a = c1 + normal * (r1 * 0.72);
-    final p1b = c1 - normal * (r1 * 0.72);
-    final p2a = c2 + normal * (r2 * 0.72);
-    final p2b = c2 - normal * (r2 * 0.72);
-    final mid = Offset.lerp(c1, c2, 0.5)!;
-    final ctrlA = mid + normal * (math.min(r1, r2) * pinch);
-    final ctrlB = mid - normal * (math.min(r1, r2) * pinch);
-
-    return Path()
-      ..moveTo(p1a.dx, p1a.dy)
-      ..quadraticBezierTo(ctrlA.dx, ctrlA.dy, p2a.dx, p2a.dy)
-      ..lineTo(p2b.dx, p2b.dy)
-      ..quadraticBezierTo(ctrlB.dx, ctrlB.dy, p1b.dx, p1b.dy)
-      ..close();
-  }
-
   @override
-  bool shouldRepaint(covariant _BubbleMetaballPainter old) =>
-      old.progress != progress || old.dark != dark || old.seed != seed;
+  bool shouldRepaint(covariant _WaterBubblePainter old) =>
+      old.dark != dark ||
+      old.primary != primary ||
+      old.tertiary != tertiary ||
+      old.strength != strength;
 }
 
 /// Glossy bubble capsule displaying a clock segment (`00..23` or `00..59`).
@@ -975,8 +1261,8 @@ Future<Duration?> showBubbleDurationPicker({
       builder: (ctx, setSheet) {
         final colWidth = showSeconds ? 78.0 : 92.0;
         final subtitle = english
-            ? 'Tap a bubble to enter manually (max 23:59:59)'
-            : 'برای ورود دستی روی حباب عدد بزن (سقف ۲۳:۵۹:۵۹)';
+            ? 'Tap a bubble to type (max 23:59:59)'
+            : 'روی حباب عدد بزن (سقف ۲۳:۵۹:۵۹)';
         return BubbleClockSheetFrame(
           title: title ?? (english ? 'Set duration' : 'تنظیم زمان'),
           subtitle: subtitle,

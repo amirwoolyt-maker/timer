@@ -98,6 +98,16 @@ object FocusBlocker {
         allowlistBuiltAt = 0L
     }
 
+    private val blockedSettingsPackages = setOf(
+        "com.android.settings",
+        "com.android.settings.intelligence",
+        "com.samsung.android.settings",
+        "com.miui.securitycenter",
+    )
+
+    private fun isSettingsPackage(pkg: String): Boolean =
+        blockedSettingsPackages.contains(pkg) || pkg.endsWith(".settings")
+
     fun allowedPackages(context: Context): Set<String> {
         val now = System.currentTimeMillis()
         if (cachedAllowlist.isNotEmpty() && now - allowlistBuiltAt < ALLOWLIST_CACHE_MS) {
@@ -118,7 +128,9 @@ object FocusBlocker {
                 }
                 for (info in resolved) {
                     val pkg = info.activityInfo?.packageName
-                    if (!pkg.isNullOrBlank()) allowed.add(pkg)
+                    if (!pkg.isNullOrBlank() && !isSettingsPackage(pkg)) {
+                        allowed.add(pkg)
+                    }
                 }
             } catch (_: Exception) { }
         }
@@ -126,14 +138,14 @@ object FocusBlocker {
         // Default dialer + call intents
         try {
             val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-            telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { allowed.add(it) }
+            telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() && !isSettingsPackage(it) }?.let { allowed.add(it) }
         } catch (_: Exception) { }
         addHandlers(Intent(Intent.ACTION_DIAL))
         addHandlers(Intent(Intent.ACTION_CALL, Uri.parse("tel:112")))
 
         // Default SMS app + smsto handlers
         try {
-            Telephony.Sms.getDefaultSmsPackage(context)?.takeIf { it.isNotBlank() }?.let { allowed.add(it) }
+            Telephony.Sms.getDefaultSmsPackage(context)?.takeIf { it.isNotBlank() && !isSettingsPackage(it) }?.let { allowed.add(it) }
         } catch (_: Exception) { }
         addHandlers(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
 
@@ -141,16 +153,36 @@ object FocusBlocker {
         addHandlers(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
         addHandlers(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
 
-        // Default Home Launcher (prevents soft-brick / flickering loop on Home press)
-        addHandlers(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        // ONLY the active default Home Launcher (prevents com.android.settings/.FallbackHome
+        // from sneaking Settings into the allowlist while still allowing Home press).
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val defaultHome = if (Build.VERSION.SDK_INT >= 33) {
+                pm.resolveActivity(homeIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+            val homePkg = defaultHome?.activityInfo?.packageName
+            if (!homePkg.isNullOrBlank() && homePkg != "android" && !isSettingsPackage(homePkg)) {
+                allowed.add(homePkg)
+            } else {
+                // Fallback if user has no default launcher set: add non-settings HOME handlers.
+                addHandlers(homeIntent)
+            }
+        } catch (_: Exception) { }
 
         // Active IME keyboards so user can type in SMS or math alarms
         try {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.enabledInputMethodList?.forEach { imi ->
-                imi.packageName?.takeIf { it.isNotBlank() }?.let { allowed.add(it) }
+                val pkg = imi.packageName
+                if (!pkg.isNullOrBlank() && !isSettingsPackage(pkg)) allowed.add(pkg)
             }
         } catch (_: Exception) { }
+
+        // Guarantee Settings packages are never allowed during Focus Mode.
+        allowed.removeAll(blockedSettingsPackages)
 
         cachedAllowlist = allowed
         allowlistBuiltAt = now

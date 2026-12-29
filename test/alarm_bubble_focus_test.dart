@@ -261,6 +261,64 @@ void main() {
       await tester.runAsync(db.close);
     });
 
+    testWidgets('test challenge sets isTest=true and preserves one-shot deleteAfterFiring alarm', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await db.savePreference('profile.grade', '9');
+        await db.into(db.alarms).insert(
+          AlarmsCompanion.insert(
+            id: 'oneshot-test',
+            label: 'تست یکبار مصرف',
+            hour: 23,
+            minute: 59,
+          ),
+        );
+        await AlarmMeta.save(
+          db,
+          'oneshot-test',
+          const AlarmMeta(vibrate: true, deleteAfterFiring: true),
+        );
+      });
+
+      await tester.pumpWidget(_wrap(db: db, child: const AlarmsPage()));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.tap(find.text('آزمایش چالش'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('آزمایش چالش بیداری'), findsOneWidget);
+      final challengeCall = calls.lastWhere((c) => c.method == 'startAlarmChallenge');
+      expect(challengeCall.arguments['isTest'], isTrue);
+
+      final question = tester
+          .widget<Text>(find.byKey(const Key('alarm-question')))
+          .data!;
+      final numbers = RegExp(r'\d+')
+          .allMatches(question)
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      final answer = question.contains('×')
+          ? numbers[0] * numbers[1]
+          : numbers[0] ~/ numbers[1];
+
+      await tester.enterText(find.byKey(const Key('alarm-answer')), '$answer');
+      await tester.tap(find.byKey(const Key('alarm-answer-submit')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Test challenge must NOT delete the one-shot alarm!
+      final after = await tester.runAsync(() => db.select(db.alarms).get());
+      expect(after, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(db.close);
+    });
+
     testWidgets('alarm editor toggles vibrate and delete-after-firing and shows system sound picker', (tester) async {
       AlarmEditorResult? result;
       await tester.pumpWidget(

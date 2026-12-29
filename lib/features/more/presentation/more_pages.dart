@@ -3470,6 +3470,8 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
     _checking = true;
     try {
       final pending = await PlatformServices.pendingAlarmId();
+      final pendingIsTest =
+          pending != null && await PlatformServices.isPendingAlarmTest();
       if (!mounted) return;
       final now = DateTime.now();
       final rows = ref
@@ -3478,7 +3480,7 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
       for (final alarm in rows) {
         final minuteKey =
             '${alarm.id}:${now.year}-${now.month}-${now.day}:${alarm.hour}:${alarm.minute}';
-        if (alarm.id == pending ||
+        if ((alarm.id == pending && !pendingIsTest) ||
             (alarm.enabled &&
                 (alarm.hour == now.hour &&
                     alarm.minute == now.minute &&
@@ -3760,7 +3762,10 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
     }
 
     if (PlatformServices.supportsBackgroundAlarms) {
-      if (!await PlatformServices.startAlarmChallenge(alarm.id)) {
+      if (!await PlatformServices.startAlarmChallenge(
+        alarm.id,
+        isTest: test,
+      )) {
         playbackError =
             'زنگ آزمایشی شروع نشد؛ اگر زنگ دیگری در حال پخش است، اول آن را حل کن.';
       }
@@ -4126,34 +4131,38 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                             ),
                             Row(
                               children: [
-                                Flexible(
-                                  child: TextButton.icon(
-                                    onPressed: () =>
-                                        _challenge(alarm, test: true),
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
+                                Expanded(
+                                  child: Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: TextButton.icon(
+                                      onPressed: () =>
+                                          _challenge(alarm, test: true),
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
+                                        minimumSize: const Size(0, 36),
                                       ),
-                                    ),
-                                    icon: const Icon(
-                                      Icons.play_arrow,
-                                      size: 17,
-                                    ),
-                                    label: const Text(
-                                      'آزمایش چالش',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      icon: const Icon(
+                                        Icons.play_arrow,
+                                        size: 17,
+                                      ),
+                                      label: const Text(
+                                        'آزمایش چالش',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
                                 ),
-                                const Spacer(),
                                 IconButton(
                                   tooltip: 'ویرایش آلارم',
                                   visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
+                                    minWidth: 34,
+                                    minHeight: 34,
                                   ),
                                   onPressed: () => _edit(alarm, meta),
                                   icon: const Icon(
@@ -4164,9 +4173,10 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                                 IconButton(
                                   tooltip: 'صدای زنگ و برش',
                                   visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
+                                    minWidth: 34,
+                                    minHeight: 34,
                                   ),
                                   onPressed: () =>
                                       _openAlarmSoundPicker(alarm, meta),
@@ -4178,9 +4188,10 @@ class _AlarmsPageState extends ConsumerState<AlarmsPage> {
                                 IconButton(
                                   tooltip: 'حذف آلارم',
                                   visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
+                                    minWidth: 34,
+                                    minHeight: 34,
                                   ),
                                   onPressed: () async {
                                     if (!await _toolConfirm(

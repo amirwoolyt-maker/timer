@@ -876,6 +876,14 @@ class StudyTimerPage extends ConsumerWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Color.alphaBlend(
+                        scheme.surface,
+                        dark
+                            ? const Color(0xFF14121B)
+                            : const Color(0xFFF6F4FA),
+                      ).withValues(alpha: 0.88),
+                    ),
                     onPressed: locked ? null : () => _settings(context, ref),
                     icon: const Icon(Icons.tune_rounded, size: 17),
                     label: Text(

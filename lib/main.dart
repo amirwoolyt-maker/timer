@@ -82,7 +82,10 @@ class _SessionGateState extends ConsumerState<SessionGate>
     if (_checking) return;
     _checking = true;
     try {
-      final ringing = await PlatformServices.pendingAlarmId() != null;
+      final pending = await PlatformServices.pendingAlarmId();
+      final isTest =
+          pending != null && await PlatformServices.isPendingAlarmTest();
+      final ringing = pending != null && !isTest;
       if (mounted && ringing != _ringing) {
         if (ringing) Navigator.of(context).popUntil((route) => route.isFirst);
         setState(() => _ringing = ringing);
@@ -440,7 +443,9 @@ class _AppShellState extends ConsumerState<AppShell>
     _checkingNativeAlarm = true;
     try {
       final pending = await PlatformServices.pendingAlarmId();
-      if (mounted && pending != null && feature != 'smartAlarm') {
+      final isTest =
+          pending != null && await PlatformServices.isPendingAlarmTest();
+      if (mounted && pending != null && !isTest && feature != 'smartAlarm') {
         Navigator.of(context).popUntil((route) => route.isFirst);
         setState(() => feature = 'smartAlarm');
       }

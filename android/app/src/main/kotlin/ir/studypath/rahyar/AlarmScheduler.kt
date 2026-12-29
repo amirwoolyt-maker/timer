@@ -80,7 +80,9 @@ object AlarmScheduler {
         val previewAlarm = prefs.getString("previewAlarm", null)
         if (activeAlarm == id || previewAlarm == id) {
             val editor = prefs.edit().remove("activeAlarmError")
-            if (activeAlarm == id) editor.remove("activeAlarm")
+            if (activeAlarm == id) {
+                editor.remove("activeAlarm").remove("activeAlarmIsTest")
+            }
             if (previewAlarm == id) editor.remove("previewAlarm")
             editor.commit()
             context.stopService(Intent(context, AlarmRingingService::class.java))

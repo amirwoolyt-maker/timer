@@ -234,6 +234,9 @@ class MainActivity : FlutterActivity() {
                         "pendingAlarmId" -> result.success(
                             AlarmScheduler.preferences(this).getString("activeAlarm", null),
                         )
+                        "isPendingAlarmTest" -> result.success(
+                            AlarmScheduler.preferences(this).getBoolean("activeAlarmIsTest", false),
+                        )
                         "pendingAlarmError" -> result.success(
                             AlarmScheduler.preferences(this).getString("activeAlarmError", null),
                         )
@@ -244,7 +247,9 @@ class MainActivity : FlutterActivity() {
                             val previewAlarm = prefs.getString("previewAlarm", null)
                             if (activeAlarm == id || previewAlarm == id) {
                                 val editor = prefs.edit().remove("activeAlarmError")
-                                if (activeAlarm == id) editor.remove("activeAlarm")
+                                if (activeAlarm == id) {
+                                    editor.remove("activeAlarm").remove("activeAlarmIsTest")
+                                }
                                 if (previewAlarm == id) editor.remove("previewAlarm")
                                 // Clear the sticky restart marker before stopping the service.
                                 editor.commit()
@@ -279,6 +284,7 @@ class MainActivity : FlutterActivity() {
                         }
                         "startAlarmChallenge" -> {
                             val id = call.argument<String>("id") ?: error("Missing alarm ID")
+                            val isTest = call.argument<Boolean>("isTest") == true
                             stopRingtonePreview()
                             val prefs = AlarmScheduler.preferences(this)
                             val active = prefs.getString("activeAlarm", null)
@@ -287,9 +293,14 @@ class MainActivity : FlutterActivity() {
                                 return@setMethodCallHandler
                             }
                             // A challenge is a real, unlimited alarm, even when started
-                            // with the test button. Only sound-file previews expire.
-                            prefs.edit().putString("activeAlarm", id).remove("previewAlarm")
-                                .remove("activeAlarmError").commit()
+                            // with the test button. Mark test challenges so UI listeners
+                            // never hijack navigation or delete one-shot alarms.
+                            prefs.edit()
+                                .putString("activeAlarm", id)
+                                .putBoolean("activeAlarmIsTest", isTest)
+                                .remove("previewAlarm")
+                                .remove("activeAlarmError")
+                                .commit()
                             val intent = Intent(this, AlarmRingingService::class.java)
                                 .putExtra("alarmId", id).putExtra("preview", false)
                             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)

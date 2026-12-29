@@ -506,8 +506,8 @@ class DashboardPage extends ConsumerWidget {
                               snapshot.isMaxLevel
                                   ? (english ? '100%' : '۱۰۰٪')
                                   : (english
-                                        ? '${snapshot.currentLevelXp}/${snapshot.nextLevelXp} XP (${snapshot.levelPercent}%)'
-                                        : '${faDigits(snapshot.currentLevelXp)}/${faDigits(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪)'),
+                                        ? '${formatXpNumber(snapshot.currentLevelXp, english: true)}/${formatXpNumber(snapshot.nextLevelXp, english: true)} XP (${snapshot.levelPercent}%)'
+                                        : '${formatXpNumber(snapshot.currentLevelXp)}/${formatXpNumber(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪)'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),

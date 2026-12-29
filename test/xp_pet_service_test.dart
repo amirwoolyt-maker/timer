@@ -15,11 +15,14 @@ import 'package:rahyar/features/feature_pages.dart';
 
 void main() {
   group('Fixed 8-level XpPetService', () {
-    test('enforces challenging 8-level curve with neutral numeric labels', () {
+    test('enforces challenging 8-level curve requiring 10+ heavy days for Level 2 with neutral numeric labels', () {
       expect(kMaxXpLevel, 8);
       expect(kXpLevelCumulativeThresholds, hasLength(8));
       expect(kXpLevelCumulativeThresholds.first, 0);
-      expect(kXpLevelCumulativeThresholds.last, 94500);
+      expect(kXpLevelCumulativeThresholds[1], 15000);
+      expect(kXpLevelCumulativeThresholds.last, 900000);
+      expect(formatXpNumber(15000, english: true), '15,000');
+      expect(formatXpNumber(900000, english: false), '۹۰۰٬۰۰۰');
 
       final zero = calculateXpPetSnapshot(
         completedTasks: 0,
@@ -28,36 +31,42 @@ void main() {
       expect(zero.totalXp, 0);
       expect(zero.level, 1);
       expect(zero.currentLevelXp, 0);
-      expect(zero.nextLevelXp, 1000);
+      expect(zero.nextLevelXp, 15000);
       expect(zero.levelProgress, 0.0);
       expect(zero.levelTitle(english: true), 'Level 1');
       expect(zero.levelTitle(english: false), 'سطح ۱');
 
-      // 50 tasks * 20 = 1,000 XP -> Level 2 (step 2 -> 3 is 2,500 XP)
-      final at1000 = calculateXpPetSnapshot(
-        completedTasks: 50,
+      // 9 heavy days (~1,400 XP/day = 12,600 XP) must still be Level 1!
+      final nineHeavyDays = buildSnapshotFromBreakdown(
+        const XpBreakdown(tasksXp: 12600),
+      );
+      expect(nineHeavyDays.level, 1);
+      expect(nineHeavyDays.levelPercent, 84);
+      expect(nineHeavyDays.xpToNextLevel, 2400);
+
+      // 15,000 XP -> Level 2 (step 2 -> 3 is 30,000 XP)
+      final at15000 = calculateXpPetSnapshot(
+        completedTasks: 750,
         totalStudyMinutes: 0,
       );
-      expect(at1000.totalXp, 1000);
-      expect(at1000.level, 2);
-      expect(at1000.currentLevelXp, 0);
-      expect(at1000.nextLevelXp, 2500);
-      expect(at1000.levelTitle(english: true), 'Level 2');
-      expect(at1000.levelTitle(english: false), 'سطح ۲');
+      expect(at15000.totalXp, 15000);
+      expect(at15000.level, 2);
+      expect(at15000.currentLevelXp, 0);
+      expect(at15000.nextLevelXp, 30000);
+      expect(at15000.levelTitle(english: true), 'Level 2');
+      expect(at15000.levelTitle(english: false), 'سطح ۲');
 
-      // 3,500 XP -> Level 3 (1,000 + 2,500)
-      final at3500 = calculateXpPetSnapshot(
-        completedTasks: 175,
-        totalStudyMinutes: 0,
+      // 45,000 XP -> Level 3 (15,000 + 30,000)
+      final at45000 = buildSnapshotFromBreakdown(
+        const XpBreakdown(tasksXp: 45000),
       );
-      expect(at3500.level, 3);
-      expect(at3500.nextLevelXp, 5000);
-      expect(at3500.levelTitle(english: false), 'سطح ۳');
+      expect(at45000.level, 3);
+      expect(at45000.nextLevelXp, 55000);
+      expect(at45000.levelTitle(english: false), 'سطح ۳');
 
-      // 100,000 XP -> capped at Level 8 (Max)
-      final maxed = calculateXpPetSnapshot(
-        completedTasks: 5000,
-        totalStudyMinutes: 0,
+      // 950,000 XP -> capped at Level 8 (Max)
+      final maxed = buildSnapshotFromBreakdown(
+        const XpBreakdown(tasksXp: 950000),
       );
       expect(maxed.level, 8);
       expect(maxed.isMaxLevel, isTrue);

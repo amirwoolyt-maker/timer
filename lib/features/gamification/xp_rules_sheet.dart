@@ -41,7 +41,7 @@ class _XpRulesSheet extends ConsumerWidget {
     final breakdown = snapshot.breakdown;
     final streak = snapshot.streakStats;
 
-    String fmtNum(int n) => english ? '$n' : faDigits(n);
+    String fmtNum(int n) => formatXpNumber(n, english: english);
 
     final ruleItems = <({IconData icon, String title, String value})>[
       (
@@ -308,8 +308,8 @@ class _XpRulesSheet extends ConsumerWidget {
                                       ? 'You reached the highest level (Level 8).'
                                       : 'به بالاترین سطح (سطح ۸) رسیده‌ای.')
                                 : (english
-                                      ? '${fmtNum(snapshot.currentLevelXp)} / ${fmtNum(snapshot.nextLevelXp)} XP (${fmtNum(snapshot.levelPercent)}%) · ${fmtNum(snapshot.xpToNextLevel)} XP left'
-                                      : '${faDigits(snapshot.currentLevelXp)} / ${faDigits(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪) · ${faDigits(snapshot.xpToNextLevel)} تا سطح بعدی'),
+                                      ? '${fmtNum(snapshot.currentLevelXp)} / ${fmtNum(snapshot.nextLevelXp)} XP (${snapshot.levelPercent}%) · ${fmtNum(snapshot.xpToNextLevel)} XP left'
+                                      : '${fmtNum(snapshot.currentLevelXp)} / ${fmtNum(snapshot.nextLevelXp)} امتیاز (${faDigits(snapshot.levelPercent)}٪) · ${fmtNum(snapshot.xpToNextLevel)} تا سطح بعدی'),
                             style: TextStyle(color: muted, fontSize: 11.5),
                           ),
                           if (streak.nextMilestoneDays != null) ...[
@@ -396,8 +396,8 @@ class _XpRulesSheet extends ConsumerWidget {
                                       if (step > 0)
                                         Text(
                                           english
-                                              ? 'Next step: +$step XP'
-                                              : 'گام بعدی: ${faDigits(step)} امتیاز',
+                                              ? 'Next step: +${fmtNum(step)} XP'
+                                              : 'گام بعدی: ${fmtNum(step)} امتیاز',
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: muted,

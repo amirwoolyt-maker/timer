@@ -9,37 +9,55 @@ const int kMaxXpLevel = 8;
 
 /// Cumulative XP thresholds required to reach each level (`1..8`).
 ///
-/// Level 1 starts at `0`, Level 8 requires `94,500` total XP:
-/// - Level 1 -> 2: `1,000` XP
-/// - Level 2 -> 3: `2,500` XP (total `3,500`)
-/// - Level 3 -> 4: `5,000` XP (total `8,500`)
-/// - Level 4 -> 5: `9,000` XP (total `17,500`)
-/// - Level 5 -> 6: `15,000` XP (total `32,500`)
-/// - Level 6 -> 7: `24,000` XP (total `56,500`)
-/// - Level 7 -> 8: `38,000` XP (total `94,500`)
+/// Tuned so reaching Level 2 takes at least ~10 full high-effort days
+/// (`~1,200–1,500 XP/day`), and reaching Level 8 (`900,000 XP`) is a true
+/// long-term milestone:
+/// - Level 1 -> 2: `15,000` XP (total `15,000`)
+/// - Level 2 -> 3: `30,000` XP (total `45,000`)
+/// - Level 3 -> 4: `55,000` XP (total `100,000`)
+/// - Level 4 -> 5: `90,000` XP (total `190,000`)
+/// - Level 5 -> 6: `140,000` XP (total `330,000`)
+/// - Level 6 -> 7: `220,000` XP (total `550,000`)
+/// - Level 7 -> 8: `350,000` XP (total `900,000`)
 const List<int> kXpLevelCumulativeThresholds = <int>[
   0,
-  1000,
-  3500,
-  8500,
-  17500,
-  32500,
-  56500,
-  94500,
+  15000,
+  45000,
+  100000,
+  190000,
+  330000,
+  550000,
+  900000,
 ];
 
 /// Step XP required to advance from level `L` (`1..8`) to `L + 1`.
 /// Level 8 is the cap (`0` remaining).
 const List<int> kXpLevelStepRequirements = <int>[
-  1000,
-  2500,
-  5000,
-  9000,
   15000,
-  24000,
-  38000,
+  30000,
+  55000,
+  90000,
+  140000,
+  220000,
+  350000,
   0,
 ];
+
+/// Formats an integer XP value with thousands separators (`15,000` / `۱۵٬۰۰۰`).
+String formatXpNumber(int value, {bool english = false}) {
+  final sign = value < 0 ? '-' : '';
+  final digits = value.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    final posFromRight = digits.length - i;
+    if (i > 0 && posFromRight % 3 == 0) {
+      buffer.write(english ? ',' : '٬');
+    }
+    buffer.write(digits[i]);
+  }
+  final formatted = '$sign$buffer';
+  return english ? formatted : faDigits(formatted);
+}
 
 /// Preference keys owned by the unified gamification system.
 ///

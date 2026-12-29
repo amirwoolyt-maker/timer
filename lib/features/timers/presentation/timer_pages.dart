@@ -661,22 +661,17 @@ class StudyTimerPage extends ConsumerWidget {
                 ),
               ],
             ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: BubbleMetaballField(
-                    borderRadius: BorderRadius.circular(24),
-                    intensity: state.running ? 1.05 : 0.78,
-                    seed: focusOnly ? 7 : 2,
-                  ),
+            child: InteractiveBubbleSurface(
+              borderRadius: BorderRadius.circular(24),
+              intensity: state.running ? 1.05 : 0.78,
+              seed: focusOnly ? 7 : 2,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
-                  ),
-                  child: Column(
-                    children: [
+                child: Column(
+                  children: [
                 MiniCapsuleBadge(
                   label: state.breakPhase
                       ? tr('زمان استراحت', 'Break time')
@@ -867,7 +862,6 @@ class StudyTimerPage extends ConsumerWidget {
                     ],
                   ),
                 ),
-              ],
             ),
           ),
           if (state.mode == 'pomodoro') ...[

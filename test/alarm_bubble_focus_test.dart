@@ -168,6 +168,35 @@ void main() {
       expect(find.byType(ClipRRect), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('InteractiveBubbleSurface reacts to touch/mouse drag without blocking child taps', (tester) async {
+      var tapped = false;
+      await tester.pumpWidget(
+        _wrap(
+          disableAnimations: false,
+          child: SizedBox(
+            width: 300,
+            height: 220,
+            child: InteractiveBubbleSurface(
+              borderRadius: const BorderRadius.all(Radius.circular(24)),
+              child: Center(
+                child: ElevatedButton(
+                  onPressed: () => tapped = true,
+                  child: const Text('tap-me'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.dragFrom(const Offset(40, 40), const Offset(120, 60));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.text('tap-me'));
+      await tester.pump();
+      expect(tapped, isTrue);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('alarm meta, vibration, trimmer, and delete-after-solving', () {

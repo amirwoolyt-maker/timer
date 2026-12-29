@@ -49,6 +49,90 @@ String _formatTwoDigits(int value, {required bool english}) {
   return english ? padded : faDigits(padded);
 }
 
+/// Shared pointer bridge allowing an enclosing [Listener] to feed touch/mouse
+/// drag, tap, and hover events into [BubbleMetaballField] without blocking
+/// buttons, text fields, or scroll wheels inside the foreground UI.
+class BubblePointerController {
+  void Function(Offset localPosition, Offset delta, bool isTap)? _onPointer;
+  void Function()? _onPointerExit;
+
+  void notifyPointer(Offset localPosition, Offset delta, {bool isTap = false}) {
+    _onPointer?.call(localPosition, delta, isTap);
+  }
+
+  void notifyExit() {
+    _onPointerExit?.call();
+  }
+}
+
+/// Convenience wrapper that renders an interactive physics-driven water bubble
+/// field strictly clipped behind [child] and forwards touch/mouse motion to it
+/// with [HitTestBehavior.translucent] so foreground controls stay 100% clickable.
+class InteractiveBubbleSurface extends StatefulWidget {
+  const InteractiveBubbleSurface({
+    required this.child,
+    this.borderRadius = BorderRadius.zero,
+    this.intensity = 1.0,
+    this.seed = 0,
+    super.key,
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+  final double intensity;
+  final int seed;
+
+  @override
+  State<InteractiveBubbleSurface> createState() =>
+      _InteractiveBubbleSurfaceState();
+}
+
+class _InteractiveBubbleSurfaceState extends State<InteractiveBubbleSurface> {
+  final BubblePointerController _controller = BubblePointerController();
+  Offset? _lastPosition;
+
+  void _handleMove(Offset position) {
+    final delta = _lastPosition == null ? Offset.zero : position - _lastPosition!;
+    _lastPosition = position;
+    _controller.notifyPointer(position, delta);
+  }
+
+  void _handleDown(Offset position) {
+    _lastPosition = position;
+    _controller.notifyPointer(position, Offset.zero, isTap: true);
+  }
+
+  void _handleEnd() {
+    _lastPosition = null;
+    _controller.notifyExit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _handleDown(e.localPosition),
+      onPointerMove: (e) => _handleMove(e.localPosition),
+      onPointerHover: (e) => _handleMove(e.localPosition),
+      onPointerUp: (_) => _handleEnd(),
+      onPointerCancel: (_) => _handleEnd(),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: BubbleMetaballField(
+              borderRadius: widget.borderRadius,
+              intensity: widget.intensity,
+              seed: widget.seed,
+              pointerController: _controller,
+            ),
+          ),
+          widget.child,
+        ],
+      ),
+    );
+  }
+}
+
 class _WaterBubble {
   _WaterBubble({
     required this.x,
@@ -58,46 +142,54 @@ class _WaterBubble {
     required this.baseRadius,
     required this.phase,
     required this.colorIndex,
-  }) : radius = baseRadius;
+    this.cooldown = 0.0,
+  }) : radius = baseRadius,
+       targetRadius = baseRadius;
 
   double x;
   double y;
   double vx;
   double vy;
-  final double baseRadius;
+  double baseRadius;
+  double targetRadius;
   double radius;
   final double phase;
   final int colorIndex;
 
-  // Damped spring oscillator for realistic squash-and-stretch wobble on bumps.
+  // Cooldown (seconds) preventing immediate re-merge after splitting or birth.
+  double cooldown;
+
+  // Damped spring oscillator for realistic squash-and-stretch wobble on bumps/merges.
   double wobble = 0.0;
   double wobbleVel = 0.0;
   double wobbleAngle = 0.0;
 
-  double get mass => radius * radius;
+  double get mass => math.max(1.0, targetRadius * targetRadius);
 
   void impulseWobble(double amount, double angle) {
-    wobbleVel = (wobbleVel + amount).clamp(-2.8, 2.8);
+    wobbleVel = (wobbleVel + amount).clamp(-3.4, 3.4);
     wobbleAngle = angle;
   }
 }
 
 /// Realistic physics-driven water/soap bubbles strictly contained inside their
 /// frame. Complete spherical Fresnel bubbles float with buoyancy, water drag,
-/// elastic wall bounces, bubble-to-bubble momentum collisions, spring
-/// squash-and-stretch wobble, and luminous surface-tension sheen when close.
-/// Respects `MediaQuery.disableAnimationsOf(context)`.
+/// elastic wall bounces, touch/mouse wake interaction, gentle **merging** into
+/// larger bubbles conserving area/momentum, and **splitting** on sharp taps,
+/// fast collisions, or excessive growth. Respects `disableAnimations`.
 class BubbleMetaballField extends StatefulWidget {
   const BubbleMetaballField({
     this.borderRadius = BorderRadius.zero,
     this.intensity = 1.0,
     this.seed = 0,
+    this.pointerController,
     super.key,
   });
 
   final BorderRadius borderRadius;
   final double intensity;
   final int seed;
+  final BubblePointerController? pointerController;
 
   @override
   State<BubbleMetaballField> createState() => _BubbleMetaballFieldState();
@@ -105,17 +197,111 @@ class BubbleMetaballField extends StatefulWidget {
 
 class _BubbleMetaballFieldState extends State<BubbleMetaballField>
     with SingleTickerProviderStateMixin {
+  static const int _minBubbles = 5;
+  static const int _maxBubbles = 16;
+  static const double _minSplitRadius = 15.0;
+
   late final Ticker _ticker = createTicker(_onTick);
   final List<_WaterBubble> _bubbles = [];
   final ValueNotifier<int> _frame = ValueNotifier<int>(0);
+  late final math.Random _rng = math.Random(1337 + widget.seed * 97);
   Size _lastSize = Size.zero;
   Duration? _lastElapsed;
   double _time = 0.0;
   bool _reduceMotion = false;
+  Offset? _pointerPos;
+  Offset _pointerVel = Offset.zero;
+  double _pointerAge = 99.0;
+
+  double get _maxBubbleRadius {
+    final minSide = math.min(_lastSize.width, _lastSize.height);
+    if (minSide <= 0) return 38.0;
+    return (minSide * 0.145).clamp(26.0, 48.0);
+  }
+
+  double get _autoSplitRadius => _maxBubbleRadius * 0.94;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachController(widget.pointerController);
+  }
+
+  @override
+  void didUpdateWidget(covariant BubbleMetaballField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pointerController != widget.pointerController) {
+      oldWidget.pointerController?._onPointer = null;
+      oldWidget.pointerController?._onPointerExit = null;
+      _attachController(widget.pointerController);
+    }
+  }
+
+  void _attachController(BubblePointerController? controller) {
+    if (controller == null) return;
+    controller._onPointer = _handlePointer;
+    controller._onPointerExit = () {
+      _pointerPos = null;
+      _pointerVel = Offset.zero;
+      _pointerAge = 99.0;
+    };
+  }
+
+  void _handlePointer(Offset position, Offset delta, bool isTap) {
+    if (_reduceMotion || _bubbles.isEmpty || _lastSize.isEmpty) return;
+    _pointerPos = position;
+    _pointerAge = 0.0;
+    _pointerVel = Offset(
+      (_pointerVel.dx * 0.45 + delta.dx * 16.0).clamp(-420.0, 420.0),
+      (_pointerVel.dy * 0.45 + delta.dy * 16.0).clamp(-420.0, 420.0),
+    );
+
+    final swipeSpeed = math.sqrt(delta.dx * delta.dx + delta.dy * delta.dy);
+    var changed = false;
+
+    for (var i = _bubbles.length - 1; i >= 0; i--) {
+      final b = _bubbles[i];
+      final dx = b.x - position.dx;
+      final dy = b.y - position.dy;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      final reach = b.radius + 92.0;
+      if (dist >= reach) continue;
+
+      final falloff = (1.0 - dist / reach).clamp(0.0, 1.0);
+      final nx = dist > 0.5 ? dx / dist : 1.0;
+      final ny = dist > 0.5 ? dy / dist : 0.0;
+
+      // Direct tap OR very fast swipe right through a bubble splits it into 2!
+      final hitInside = dist <= b.radius + 10.0;
+      if (hitInside &&
+          (isTap || swipeSpeed > 18.0) &&
+          b.targetRadius >= _minSplitRadius &&
+          _bubbles.length < _maxBubbles &&
+          b.cooldown <= 0.0) {
+        final angle = swipeSpeed > 1.0
+            ? math.atan2(delta.dy, delta.dx) + math.pi / 2
+            : math.atan2(ny, nx) + math.pi / 2;
+        _splitBubbleAt(i, angle, pushSpeed: isTap ? 62.0 : 88.0);
+        changed = true;
+        continue;
+      }
+
+      // Smooth fluid wake pushes & pulls nearby bubbles toward the swipe path.
+      final pushStrength = (isTap ? 160.0 : 75.0) * falloff;
+      b.vx += nx * pushStrength + delta.dx * 4.2 * falloff;
+      b.vy += ny * pushStrength + delta.dy * 4.2 * falloff;
+      b.impulseWobble(
+        (0.55 + swipeSpeed * 0.04).clamp(0.4, 2.2) * falloff,
+        math.atan2(ny, nx),
+      );
+      changed = true;
+    }
+
+    if (changed) _frame.value++;
+  }
 
   void _initBubbles(Size size) {
     _bubbles.clear();
-    final rng = math.Random(1337 + widget.seed * 97);
     final minSide = math.min(size.width, size.height);
     // Natural mix of hero, medium, and micro complete round bubbles.
     const count = 11;
@@ -133,14 +319,14 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
       if (i < 4) {
         final col = i.isEven ? 0.14 : 0.86;
         final row = i < 2 ? 0.22 : 0.78;
-        px = pad + spanW * (col + (rng.nextDouble() - 0.5) * 0.18).clamp(0.0, 1.0);
-        py = pad + spanH * (row + (rng.nextDouble() - 0.5) * 0.20).clamp(0.0, 1.0);
+        px = pad + spanW * (col + (_rng.nextDouble() - 0.5) * 0.18).clamp(0.0, 1.0);
+        py = pad + spanH * (row + (_rng.nextDouble() - 0.5) * 0.20).clamp(0.0, 1.0);
       } else {
-        px = pad + spanW * rng.nextDouble();
-        py = pad + spanH * rng.nextDouble();
+        px = pad + spanW * _rng.nextDouble();
+        py = pad + spanH * _rng.nextDouble();
       }
-      final speed = 14.0 + rng.nextDouble() * 18.0;
-      final angle = rng.nextDouble() * math.pi * 2;
+      final speed = 14.0 + _rng.nextDouble() * 18.0;
+      final angle = _rng.nextDouble() * math.pi * 2;
       _bubbles.add(
         _WaterBubble(
           x: px,
@@ -148,7 +334,7 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
           vx: math.cos(angle) * speed,
           vy: math.sin(angle) * speed - 6.0,
           baseRadius: r,
-          phase: rng.nextDouble() * math.pi * 2,
+          phase: _rng.nextDouble() * math.pi * 2,
           colorIndex: i % 3,
         ),
       );
@@ -165,8 +351,70 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
     }
     // Gently separate any accidental initial overlaps.
     for (var pass = 0; pass < 4; pass++) {
-      _resolveCollisions(size, impartWobble: false);
+      _resolveCollisions(size, impartWobble: false, allowMergeSplit: false);
     }
+  }
+
+  void _spawnNucleatedBubble(Size size) {
+    final minSide = math.min(size.width, size.height);
+    final r = (0.024 * minSide + _rng.nextDouble() * 5.0).clamp(7.5, 16.0);
+    final pad = r + 5.0;
+    final x = pad + _rng.nextDouble() * math.max(1.0, size.width - pad * 2);
+    final y = math.max(pad, size.height - pad);
+    _bubbles.add(
+      _WaterBubble(
+        x: x,
+        y: y,
+        vx: (_rng.nextDouble() - 0.5) * 28.0,
+        vy: -28.0 - _rng.nextDouble() * 20.0,
+        baseRadius: r,
+        phase: _rng.nextDouble() * math.pi * 2,
+        colorIndex: _rng.nextInt(3),
+        cooldown: 1.2,
+      )..radius = r * 0.35,
+    );
+  }
+
+  void _splitBubbleAt(int index, double splitAngle, {double pushSpeed = 58.0}) {
+    if (index < 0 || index >= _bubbles.length) return;
+    if (_bubbles.length >= _maxBubbles) return;
+    final parent = _bubbles[index];
+    final totalArea = parent.targetRadius * parent.targetRadius;
+    final frac = 0.40 + _rng.nextDouble() * 0.20;
+    final r1 = math.sqrt(totalArea * frac).clamp(7.0, _maxBubbleRadius);
+    final r2 = math.sqrt(totalArea * (1.0 - frac)).clamp(7.0, _maxBubbleRadius);
+    final nx = math.cos(splitAngle);
+    final ny = math.sin(splitAngle);
+    final offset = (r1 + r2) * 0.54;
+
+    final b1 = _WaterBubble(
+      x: parent.x + nx * offset,
+      y: parent.y + ny * offset,
+      vx: parent.vx + nx * pushSpeed,
+      vy: parent.vy + ny * pushSpeed,
+      baseRadius: r1,
+      phase: parent.phase + 0.5,
+      colorIndex: parent.colorIndex,
+      cooldown: 2.0,
+    )
+      ..radius = parent.radius * 0.72
+      ..impulseWobble(2.1, splitAngle);
+
+    final b2 = _WaterBubble(
+      x: parent.x - nx * offset,
+      y: parent.y - ny * offset,
+      vx: parent.vx - nx * pushSpeed,
+      vy: parent.vy - ny * pushSpeed,
+      baseRadius: r2,
+      phase: parent.phase + 2.1,
+      colorIndex: (parent.colorIndex + 1) % 3,
+      cooldown: 2.0,
+    )
+      ..radius = parent.radius * 0.72
+      ..impulseWobble(-2.1, splitAngle);
+
+    _bubbles[index] = b1;
+    _bubbles.add(b2);
   }
 
   void _onTick(Duration elapsed) {
@@ -179,25 +427,60 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
     if (prev == null) return;
     final dt = ((elapsed - prev).inMicroseconds / 1e6).clamp(0.001, 0.05);
     _time += dt;
+    _pointerAge += dt;
+    _pointerVel *= math.pow(0.08, dt).toDouble();
     _stepPhysics(_lastSize, dt);
     _frame.value++;
   }
 
   void _stepPhysics(Size size, double dt) {
-    const dragPerSec = 0.94;
+    const dragPerSec = 0.90;
     final drag = math.pow(dragPerSec, dt).toDouble();
 
+    // Auto-split any over-grown bubble for dynamic natural life cycle.
+    for (var i = _bubbles.length - 1; i >= 0; i--) {
+      final b = _bubbles[i];
+      if (b.cooldown > 0) b.cooldown = math.max(0.0, b.cooldown - dt);
+      if (b.targetRadius > _autoSplitRadius &&
+          b.cooldown <= 0.0 &&
+          _bubbles.length < _maxBubbles) {
+        _splitBubbleAt(i, _rng.nextDouble() * math.pi * 2, pushSpeed: 54.0);
+      }
+    }
+
+    // Replenish gently if merging dropped count too low.
+    if (_bubbles.length < _minBubbles && _lastSize.width > 40) {
+      _spawnNucleatedBubble(size);
+    }
+
+    final pointerActive = _pointerPos != null && _pointerAge < 0.35;
+
     for (final b in _bubbles) {
-      // Gentle underwater current sway + subtle breathing radius.
+      // Gentle underwater current sway + subtle buoyancy.
       final swayX = math.sin(_time * 0.65 + b.phase) * 14.0;
       final swayY = math.cos(_time * 0.48 + b.phase * 1.37) * 10.0 - 4.0;
       b.vx += swayX * dt;
       b.vy += swayY * dt;
 
-      // Soft speed cap keeps motion calm and liquid.
+      // Ongoing pointer hover/drag wake attraction/swirl.
+      if (pointerActive) {
+        final px = _pointerPos!.dx;
+        final py = _pointerPos!.dy;
+        final dx = b.x - px;
+        final dy = b.y - py;
+        final dist = math.sqrt(dx * dx + dy * dy);
+        final reach = b.radius + 78.0;
+        if (dist > 0.5 && dist < reach) {
+          final f = (1.0 - dist / reach);
+          b.vx += _pointerVel.dx * f * 2.2 * dt;
+          b.vy += _pointerVel.dy * f * 2.2 * dt;
+        }
+      }
+
+      // Soft speed cap keeps motion liquid while allowing snappy flicks.
       final speed = math.sqrt(b.vx * b.vx + b.vy * b.vy);
-      if (speed > 44.0) {
-        final scale = 44.0 / speed;
+      if (speed > 135.0) {
+        final scale = 135.0 / speed;
         b.vx *= scale;
         b.vy *= scale;
       } else if (speed < 8.0) {
@@ -211,56 +494,66 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
-      // Subtle volume breathing.
-      b.radius = b.baseRadius * (1.0 + math.sin(_time * 1.15 + b.phase) * 0.03);
+      // Smoothly animate radius growth/shrink after merge or split + breathing.
+      b.baseRadius += (b.targetRadius - b.baseRadius) * (1.0 - math.pow(0.015, dt)).toDouble();
+      b.radius = b.baseRadius * (1.0 + math.sin(_time * 1.15 + b.phase) * 0.025);
 
       // Elastic damped wall bounces strictly inside the enclosing frame.
       final pad = b.radius + 3.0;
       if (b.x < pad) {
         b.x = pad;
         if (b.vx < 0) {
-          final impact = (-b.vx / 48.0).clamp(0.15, 0.9);
-          b.vx = -b.vx * 0.88;
-          b.impulseWobble(impact * 1.4, 0.0);
+          final impact = (-b.vx / 48.0).clamp(0.15, 0.95);
+          b.vx = -b.vx * 0.86;
+          b.impulseWobble(impact * 1.6, 0.0);
         }
       } else if (b.x > size.width - pad) {
         b.x = math.max(pad, size.width - pad);
         if (b.vx > 0) {
-          final impact = (b.vx / 48.0).clamp(0.15, 0.9);
-          b.vx = -b.vx * 0.88;
-          b.impulseWobble(impact * 1.4, 0.0);
+          final impact = (b.vx / 48.0).clamp(0.15, 0.95);
+          b.vx = -b.vx * 0.86;
+          b.impulseWobble(impact * 1.6, 0.0);
         }
       }
       if (b.y < pad) {
         b.y = pad;
         if (b.vy < 0) {
-          final impact = (-b.vy / 48.0).clamp(0.15, 0.9);
-          b.vy = -b.vy * 0.86;
-          b.impulseWobble(impact * 1.4, math.pi / 2);
+          final impact = (-b.vy / 48.0).clamp(0.15, 0.95);
+          b.vy = -b.vy * 0.84;
+          b.impulseWobble(impact * 1.6, math.pi / 2);
         }
       } else if (b.y > size.height - pad) {
         b.y = math.max(pad, size.height - pad);
         if (b.vy > 0) {
-          final impact = (b.vy / 48.0).clamp(0.15, 0.9);
-          b.vy = -b.vy * 0.88;
-          b.impulseWobble(impact * 1.4, math.pi / 2);
+          final impact = (b.vy / 48.0).clamp(0.15, 0.95);
+          b.vy = -b.vy * 0.86;
+          b.impulseWobble(impact * 1.6, math.pi / 2);
         }
       }
 
       // Spring-damper squash-and-stretch wobble integration.
       const stiffness = 36.0;
-      const damping = 5.4;
+      const damping = 5.2;
       final accel = -stiffness * b.wobble - damping * b.wobbleVel;
       b.wobbleVel += accel * dt;
-      b.wobble = (b.wobble + b.wobbleVel * dt).clamp(-0.085, 0.085);
+      b.wobble = (b.wobble + b.wobbleVel * dt).clamp(-0.11, 0.11);
     }
 
-    _resolveCollisions(size, impartWobble: true);
+    _resolveCollisions(size, impartWobble: true, allowMergeSplit: true);
   }
 
-  void _resolveCollisions(Size size, {required bool impartWobble}) {
+  void _resolveCollisions(
+    Size size, {
+    required bool impartWobble,
+    required bool allowMergeSplit,
+  }) {
+    final removed = <int>{};
+    final maxR = _maxBubbleRadius;
+
     for (var i = 0; i < _bubbles.length; i++) {
+      if (removed.contains(i)) continue;
       for (var j = i + 1; j < _bubbles.length; j++) {
+        if (removed.contains(j) || removed.contains(i)) continue;
         final a = _bubbles[i];
         final b = _bubbles[j];
         final dx = b.x - a.x;
@@ -272,6 +565,45 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
         final dist = math.sqrt(distSq);
         final nx = dx / dist;
         final ny = dy / dist;
+        final rvx = b.vx - a.vx;
+        final rvy = b.vy - a.vy;
+        final velAlongNormal = rvx * nx + rvy * ny;
+        final impactSpeed = -velAlongNormal;
+
+        // Gentle contact between mature bubbles: COALESCE (merge into bigger sphere)!
+        if (allowMergeSplit &&
+            a.cooldown <= 0.0 &&
+            b.cooldown <= 0.0 &&
+            _bubbles.length - removed.length > _minBubbles) {
+          final mergedRadius = math.sqrt(
+            a.targetRadius * a.targetRadius + b.targetRadius * b.targetRadius,
+          );
+          if (mergedRadius <= maxR && impactSpeed < 54.0) {
+            final totalMass = a.mass + b.mass;
+            a.x = (a.x * a.mass + b.x * b.mass) / totalMass;
+            a.y = (a.y * a.mass + b.y * b.mass) / totalMass;
+            a.vx = (a.vx * a.mass + b.vx * b.mass) / totalMass;
+            a.vy = (a.vy * a.mass + b.vy * b.mass) / totalMass;
+            a.targetRadius = mergedRadius;
+            a.cooldown = 1.6;
+            a.impulseWobble(2.4, math.atan2(ny, nx));
+            removed.add(j);
+            continue;
+          }
+          // High-speed collision splits a large bubble into two smaller ones!
+          if (impactSpeed > 78.0 &&
+              _bubbles.length - removed.length < _maxBubbles) {
+            if (a.targetRadius >= b.targetRadius &&
+                a.targetRadius >= _minSplitRadius) {
+              _splitBubbleAt(i, math.atan2(ny, nx) + math.pi / 2, pushSpeed: 56.0);
+              continue;
+            } else if (b.targetRadius >= _minSplitRadius) {
+              _splitBubbleAt(j, math.atan2(ny, nx) + math.pi / 2, pushSpeed: 56.0);
+              continue;
+            }
+          }
+        }
+
         final overlap = minDist - dist;
         final totalMass = a.mass + b.mass;
         final ratioA = b.mass / totalMass;
@@ -283,26 +615,31 @@ class _BubbleMetaballFieldState extends State<BubbleMetaballField>
         b.x += nx * overlap * ratioB * 0.85;
         b.y += ny * overlap * ratioB * 0.85;
 
-        // Relative velocity along contact normal.
-        final rvx = b.vx - a.vx;
-        final rvy = b.vy - a.vy;
-        final velAlongNormal = rvx * nx + rvy * ny;
         if (velAlongNormal < 0) {
-          const restitution = 0.84;
-          final jImpulse = -(1 + restitution) * velAlongNormal / (1 / a.mass + 1 / b.mass);
+          const restitution = 0.82;
+          final jImpulse =
+              -(1 + restitution) * velAlongNormal / (1 / a.mass + 1 / b.mass);
           a.vx -= (jImpulse / a.mass) * nx;
           a.vy -= (jImpulse / a.mass) * ny;
           b.vx += (jImpulse / b.mass) * nx;
           b.vy += (jImpulse / b.mass) * ny;
           if (impartWobble) {
             final angle = math.atan2(ny, nx);
-            final kick = (-velAlongNormal / 42.0).clamp(0.18, 0.95);
-            a.impulseWobble(kick * 1.15, angle);
-            b.impulseWobble(kick * 1.15, angle);
+            final kick = (impactSpeed / 42.0).clamp(0.18, 1.15);
+            a.impulseWobble(kick * 1.25, angle);
+            b.impulseWobble(kick * 1.25, angle);
           }
         }
       }
     }
+
+    if (removed.isNotEmpty) {
+      final sorted = removed.toList()..sort((a, b) => b.compareTo(a));
+      for (final idx in sorted) {
+        if (idx < _bubbles.length) _bubbles.removeAt(idx);
+      }
+    }
+
     // Re-clamp defensively against frame bounds.
     for (final b in _bubbles) {
       final pad = b.radius + 3.0;
@@ -1052,19 +1389,13 @@ class BubbleClockSheetFrame extends StatelessWidget {
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              // Animated connected bubble field strictly clipped inside the sheet
-              Positioned.fill(
-                child: BubbleMetaballField(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                  intensity: 0.95,
-                  seed: seed,
-                ),
-              ),
-              SingleChildScrollView(
+          child: InteractiveBubbleSurface(
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(28),
+            ),
+            intensity: 0.95,
+            seed: seed,
+            child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(
                   16,
                   10,
@@ -1149,7 +1480,6 @@ class BubbleClockSheetFrame extends StatelessWidget {
                   ],
                 ),
               ),
-            ],
           ),
         ),
       ),

@@ -77,6 +77,7 @@ class DailyCoachCard extends ConsumerStatefulWidget {
 
 class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
   int _suggestionOffset = 0;
+  bool _expanded = false;
 
   String _fmtMinutes(int mins, bool english) {
     final h = mins ~/ 60;
@@ -387,13 +388,13 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
 
     return Container(
       key: const Key('daily-coach-card'),
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       decoration: BoxDecoration(
         color: Color.alphaBlend(
           scheme.primary.withValues(alpha: .1),
           theme.bottomSheetTheme.backgroundColor ?? scheme.surface,
         ).withValues(alpha: .92),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: scheme.primary.withValues(alpha: .28)),
       ),
       child: Column(
@@ -401,14 +402,19 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
         children: [
           Row(
             children: [
-              Icon(Icons.explore_rounded, size: 18, color: scheme.primary),
-              const SizedBox(width: 6),
+              Icon(Icons.explore_rounded, size: 16, color: scheme.primary),
+              const SizedBox(width: 5),
               Expanded(
-                child: Text(
-                  e ? 'Study Compass' : 'قطب‌نمای مطالعه',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
+                child: InkWell(
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  child: Text(
+                    e ? 'Study Compass' : 'قطب‌نمای مطالعه',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ),
@@ -418,8 +424,8 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
                 borderRadius: BorderRadius.circular(99),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3.5,
+                    horizontal: 8,
+                    vertical: 2.5,
                   ),
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: .14),
@@ -428,130 +434,39 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
                   child: Text(
                     e ? 'Chapters' : 'مسیر فصل‌ها',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: scheme.primary,
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Main priority row
-          InkWell(
-            onTap: () => _editMainGoal(mit),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: .65),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: theme.dividerColor),
-              ),
-              child: Row(
-                children: [
-                  if (mit != null)
-                    SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: Checkbox(
-                        value: mit.completed,
-                        onChanged: (v) => saveDailyMit(
-                          db,
-                          DailyMit(
-                            title: mit.title,
-                            dateKey: mit.dateKey,
-                            completed: v == true,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Icon(Icons.flag_outlined, size: 16, color: scheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      mit?.title ??
-                          (e
-                              ? 'Tap to pin today\'s main priority'
-                              : 'برای ثبت «مهم‌ترین هدف امروز» لمس کن'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: mit == null
-                            ? FontWeight.w500
-                            : FontWeight.w700,
-                        color: mit == null ? muted : scheme.onSurface,
-                        decoration: mit?.completed == true
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
-                    ),
-                  ),
-                  Icon(Icons.edit_outlined, size: 15, color: muted),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          // Time awareness line
-          Row(
-            children: [
-              Icon(
-                check.isGoalMet
-                    ? Icons.verified_rounded
-                    : check.isUnrealistic
-                    ? Icons.warning_amber_rounded
-                    : Icons.schedule_rounded,
-                size: 15,
-                color: check.isGoalMet
-                    ? okColor
-                    : check.isUnrealistic
-                    ? warnColor
-                    : muted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  check.isGoalMet
-                      ? (e
-                            ? 'Today\'s goal reached (${_fmtMinutes(studiedToday, true)}).'
-                            : 'هدف امروز کامل شد (${_fmtMinutes(studiedToday, false)}).')
-                      : check.isUnrealistic
-                      ? (e
-                            ? '${_fmtMinutes(check.remainingGoalMinutes, true)} left for today, ${_fmtMinutes(check.minutesUntilMidnight, true)} till midnight.'
-                            : 'برای هدف امروز ${_fmtMinutes(check.remainingGoalMinutes, false)} باقی‌مانده؛ تا آخر شب ${_fmtMinutes(check.minutesUntilMidnight, false)} فرصت داری.')
-                      : (e
-                            ? 'Remaining today: ${_fmtMinutes(check.remainingGoalMinutes, true)} (free: ${_fmtMinutes(check.minutesUntilMidnight, true)})'
-                            : 'باقی‌مانده هدف امروز: ${_fmtMinutes(check.remainingGoalMinutes, false)} · وقت آزاد تا شب: ${_fmtMinutes(check.minutesUntilMidnight, false)}'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: check.isUnrealistic
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                    color: check.isGoalMet
-                        ? okColor
-                        : check.isUnrealistic
-                        ? warnColor
-                        : muted,
-                  ),
+              const SizedBox(width: 4),
+              InkWell(
+                key: const Key('coach-expand-toggle'),
+                onTap: () => setState(() => _expanded = !_expanded),
+                borderRadius: BorderRadius.circular(99),
+                child: Icon(
+                  _expanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: muted,
                 ),
               ),
             ],
           ),
 
           if (snoozed) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                 key: const Key('compass-unsnooze'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
                 onPressed: () => saveCompassState(
                   db,
                   CompassFeedbackState(
@@ -560,186 +475,274 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
                     dislikedSubjectIds: feedback.dislikedSubjectIds,
                   ),
                 ),
-                icon: const Icon(Icons.visibility_rounded, size: 15),
+                icon: const Icon(Icons.visibility_rounded, size: 14),
                 label: Text(
                   e ? 'Show suggestion again' : 'نمایش دوباره پیشنهاد مطالعه',
-                  style: const TextStyle(fontSize: 11.5),
+                  style: const TextStyle(fontSize: 11),
                 ),
               ),
             ),
           ] else if (active != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: .55),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: scheme.primary.withValues(alpha: .22),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  key: const Key('compass-start-btn'),
+                  onPressed: () => openFeaturePage(context, ref, 'studyTimer'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                  label: Text(
+                    e
+                        ? '${active.subject.titleEn} · ${_fmtMinutes(active.recommendedMinutes, true)}'
+                        : 'شروع · ${active.subject.title} (${faDigits(active.recommendedMinutes)} د)',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        key: const Key('compass-start-btn'),
-                        onPressed: () =>
-                            openFeaturePage(context, ref, 'studyTimer'),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                        label: Text(
-                          e
-                              ? '${active.subject.titleEn} · ${_fmtMinutes(active.recommendedMinutes, true)}'
-                              : 'شروع · ${active.subject.title} (${faDigits(active.recommendedMinutes)} دقیقه)',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                InkWell(
+                  key: const Key('compass-cycle-btn'),
+                  onTap: () => setState(() => _suggestionOffset++),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      e ? 'Another' : 'پیشنهاد دیگر',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
                       ),
-                      TextButton(
-                        key: const Key('compass-cycle-btn'),
-                        onPressed: () =>
-                            setState(() => _suggestionOffset++),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                        ),
-                        child: Text(
-                          e ? 'Another' : 'پیشنهاد دیگر',
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      InkWell(
-                        key: const Key('compass-reason-btn'),
-                        onTap: () => _showReasonDialog(active, check),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            e ? 'Why?' : 'دلیل این انتخاب',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        key: const Key('compass-snooze-btn'),
-                        onTap: () => saveCompassState(
-                          db,
-                          CompassFeedbackState(
-                            snoozedUntilMs: now
-                                .add(const Duration(hours: 2))
-                                .millisecondsSinceEpoch,
-                            likedSubjectIds: feedback.likedSubjectIds,
-                            dislikedSubjectIds: feedback.dislikedSubjectIds,
-                          ),
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            e ? 'Not now' : 'فعلاً نه',
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        key: const Key('compass-like-btn'),
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(),
-                        padding: const EdgeInsets.all(4),
-                        iconSize: 16,
-                        color: feedback.likedSubjectIds
-                                .contains(active.subject.id)
-                            ? scheme.primary
-                            : muted,
-                        onPressed: () => _recordFeedback(
-                          current: feedback,
-                          subjectId: active.subject.id,
-                          liked: true,
-                        ),
-                        icon: Icon(
-                          feedback.likedSubjectIds.contains(active.subject.id)
-                              ? Icons.thumb_up_rounded
-                              : Icons.thumb_up_outlined,
-                        ),
-                      ),
-                      IconButton(
-                        key: const Key('compass-dislike-btn'),
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(),
-                        padding: const EdgeInsets.all(4),
-                        iconSize: 16,
-                        color: feedback.dislikedSubjectIds
-                                .contains(active.subject.id)
-                            ? warnColor
-                            : muted,
-                        onPressed: () => _recordFeedback(
-                          current: feedback,
-                          subjectId: active.subject.id,
-                          liked: false,
-                        ),
-                        icon: Icon(
-                          feedback.dislikedSubjectIds
-                                  .contains(active.subject.id)
-                              ? Icons.thumb_down_rounded
-                              : Icons.thumb_down_outlined,
-                        ),
-                      ),
-                    ],
+                ),
+                InkWell(
+                  key: const Key('compass-reason-btn'),
+                  onTap: () => _showReasonDialog(active, check),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      e ? 'Why?' : 'دلیل',
+                      style: TextStyle(fontSize: 10.5, color: muted),
+                    ),
                   ),
-                ],
-              ),
+                ),
+                InkWell(
+                  key: const Key('compass-snooze-btn'),
+                  onTap: () => saveCompassState(
+                    db,
+                    CompassFeedbackState(
+                      snoozedUntilMs: now
+                          .add(const Duration(hours: 2))
+                          .millisecondsSinceEpoch,
+                      likedSubjectIds: feedback.likedSubjectIds,
+                      dislikedSubjectIds: feedback.dislikedSubjectIds,
+                    ),
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      e ? 'Later' : 'فعلاً نه',
+                      style: TextStyle(fontSize: 10.5, color: muted),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
 
-          const SizedBox(height: 8),
-          // 6-hour look-ahead strip
-          Row(
-            children: [
-              Icon(Icons.upcoming_rounded, size: 14, color: muted),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  e
-                      ? 'Next 6h: $nextSixHoursCount due · Today: $todayDone/${todayTasks.length} done'
-                      : '۶ ساعت آینده: ${faDigits(nextSixHoursCount)} کار نزدیک · امروز: ${faDigits(todayDone)} از ${faDigits(todayTasks.length)} انجام‌شده',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5, color: muted),
+          if (_expanded || check.isUnrealistic) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  check.isGoalMet
+                      ? Icons.verified_rounded
+                      : check.isUnrealistic
+                      ? Icons.warning_amber_rounded
+                      : Icons.schedule_rounded,
+                  size: 14,
+                  color: check.isGoalMet
+                      ? okColor
+                      : check.isUnrealistic
+                      ? warnColor
+                      : muted,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    check.isGoalMet
+                        ? (e
+                              ? 'Goal reached (${_fmtMinutes(studiedToday, true)}).'
+                              : 'هدف امروز کامل شد (${_fmtMinutes(studiedToday, false)}).')
+                        : check.isUnrealistic
+                        ? (e
+                              ? '${_fmtMinutes(check.remainingGoalMinutes, true)} left, ${_fmtMinutes(check.minutesUntilMidnight, true)} till midnight.'
+                              : 'هدف امروز: ${_fmtMinutes(check.remainingGoalMinutes, false)} باقی‌مانده · فرصت تا شب: ${_fmtMinutes(check.minutesUntilMidnight, false)}.')
+                        : (e
+                              ? 'Left: ${_fmtMinutes(check.remainingGoalMinutes, true)} (free: ${_fmtMinutes(check.minutesUntilMidnight, true)})'
+                              : 'باقی‌مانده هدف: ${_fmtMinutes(check.remainingGoalMinutes, false)} · وقت آزاد: ${_fmtMinutes(check.minutesUntilMidnight, false)}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: check.isUnrealistic
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: check.isGoalMet
+                          ? okColor
+                          : check.isUnrealistic
+                          ? warnColor
+                          : muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+
+          if (_expanded) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () => _editMainGoal(mit),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: scheme.surface.withValues(alpha: .65),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: theme.dividerColor),
+                ),
+                child: Row(
+                  children: [
+                    if (mit != null)
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: Checkbox(
+                          value: mit.completed,
+                          onChanged: (v) => saveDailyMit(
+                            db,
+                            DailyMit(
+                              title: mit.title,
+                              dateKey: mit.dateKey,
+                              completed: v == true,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Icon(Icons.flag_outlined, size: 15, color: scheme.primary),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        mit?.title ??
+                            (e
+                                ? 'Tap to pin today\'s main priority'
+                                : 'برای ثبت «مهم‌ترین هدف امروز» لمس کن'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: mit == null
+                              ? FontWeight.w500
+                              : FontWeight.w700,
+                          color: mit == null ? muted : scheme.onSurface,
+                          decoration: mit?.completed == true
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.edit_outlined, size: 14, color: muted),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Icons.upcoming_rounded, size: 13, color: muted),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    e
+                        ? 'Next 6h: $nextSixHoursCount due · Today: $todayDone/${todayTasks.length} done'
+                        : '۶ ساعت آینده: ${faDigits(nextSixHoursCount)} کار نزدیک · امروز: ${faDigits(todayDone)} از ${faDigits(todayTasks.length)} انجام‌شده',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: muted),
+                  ),
+                ),
+                if (active != null) ...[
+                  IconButton(
+                    key: const Key('compass-like-btn'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: const EdgeInsets.all(3),
+                    iconSize: 15,
+                    color: feedback.likedSubjectIds.contains(active.subject.id)
+                        ? scheme.primary
+                        : muted,
+                    onPressed: () => _recordFeedback(
+                      current: feedback,
+                      subjectId: active.subject.id,
+                      liked: true,
+                    ),
+                    icon: Icon(
+                      feedback.likedSubjectIds.contains(active.subject.id)
+                          ? Icons.thumb_up_rounded
+                          : Icons.thumb_up_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const Key('compass-dislike-btn'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: const EdgeInsets.all(3),
+                    iconSize: 15,
+                    color: feedback.dislikedSubjectIds
+                            .contains(active.subject.id)
+                        ? warnColor
+                        : muted,
+                    onPressed: () => _recordFeedback(
+                      current: feedback,
+                      subjectId: active.subject.id,
+                      liked: false,
+                    ),
+                    icon: Icon(
+                      feedback.dislikedSubjectIds.contains(active.subject.id)
+                          ? Icons.thumb_down_rounded
+                          : Icons.thumb_down_outlined,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );

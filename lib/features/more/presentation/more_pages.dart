@@ -662,8 +662,8 @@ class DashboardPage extends ConsumerWidget {
                             ? 'Streak bonus: +${streakStats.totalStreakXp} XP · Next milestone: ${streakStats.nextMilestoneDays}d (+${streakStats.nextMilestoneXp} XP)'
                             : 'All streak milestones unlocked (+${streakStats.totalStreakXp} XP).')
                       : (streakStats.nextMilestoneDays != null
-                            ? 'پاداش استریک: ${faDigits(streakStats.totalStreakXp)} امتیاز · نقطه عطف بعدی: ${faDigits(streakStats.nextMilestoneDays!)} روز (${faDigits(streakStats.nextMilestoneXp!)} امتیاز)'
-                            : 'همه نقاط عطف استریک فعال شده‌اند (${faDigits(streakStats.totalStreakXp)} امتیاز).'),
+                            ? 'پاداش پیوستگی: ${faDigits(streakStats.totalStreakXp)} · هدف بعدی: ${faDigits(streakStats.nextMilestoneDays!)} روز (${faDigits(streakStats.nextMilestoneXp!)} امتیازی)'
+                            : 'همه پاداش‌های پیوستگی فعال شده (${faDigits(streakStats.totalStreakXp)} امتیاز).'),
                   color: AppColors.amberOf(context),
                 ),
                 const SizedBox(height: 12),

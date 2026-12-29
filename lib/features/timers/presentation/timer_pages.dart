@@ -774,6 +774,12 @@ class StudyTimerPage extends ConsumerWidget {
                     onPressed: locked
                         ? null
                         : () => _subject(context, ref, state.subject),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .surface
+                          .withValues(alpha: .76),
+                    ),
                     icon: const Icon(Icons.menu_book_outlined, size: 18),
                     label: Text(
                       state.subject.isEmpty

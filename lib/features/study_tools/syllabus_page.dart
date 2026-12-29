@@ -54,6 +54,7 @@ class SyllabusPage extends ConsumerStatefulWidget {
 class _SyllabusPageState extends ConsumerState<SyllabusPage> {
   CurriculumGroup? _groupFilter;
   String? _selectedSubjectId;
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
@@ -84,11 +85,24 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
         ? inferTrackFromText(rawTrack)
         : StudyTrack.tajrobi;
 
-    final subjects = curriculumSubjectsFor(
+    final allGradeSubjects = curriculumSubjectsFor(
       grade: grade,
       track: track,
       group: _groupFilter,
     );
+    var totalAll = 0;
+    var doneAll = 0;
+    for (final s in allGradeSubjects) {
+      final p = syllabusSubjectProgress(s, completedKeys);
+      totalAll += p.total;
+      doneAll += p.done;
+    }
+    final overallRatio = totalAll == 0 ? 0.0 : doneAll / totalAll;
+    final overallPct = (overallRatio * 100).round();
+
+    final subjects = _query.trim().isEmpty
+        ? allGradeSubjects
+        : allGradeSubjects.where((s) => s.matches(_query)).toList();
     final selected = _selectedSubjectId == null
         ? null
         : subjects.where((s) => s.id == _selectedSubjectId).firstOrNull;
@@ -142,7 +156,69 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
                         : 'پیشرفت فصل‌ها و ریزمبحث‌های کتاب درسی بر اساس پایه و رشته شما',
                     style: TextStyle(color: muted, fontSize: 12.5),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
+                  // Overall grade progress summary card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(alpha: .1),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: scheme.primary.withValues(alpha: .28),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                english
+                                    ? 'Overall progress'
+                                    : 'پیشرفت کل کتاب‌ها',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              english
+                                  ? '$doneAll / $totalAll ($overallPct%)'
+                                  : '${faDigits(doneAll)} از ${faDigits(totalAll)} (${faDigits(overallPct)}٪)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 7),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: overallRatio,
+                            minHeight: 7,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('syllabus-search'),
+                    onChanged: (v) => setState(() => _query = v),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: english
+                          ? 'Search books...'
+                          : 'جست‌وجوی نام کتاب یا درس...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,

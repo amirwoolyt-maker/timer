@@ -234,6 +234,48 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
     }
   }
 
+  Future<void> _editDailyGoal(StudyGoalPrefs current) async {
+    final e = widget.english;
+    final db = ref.read(databaseProvider);
+    final selectedHours = await showDialog<int>(
+      context: context,
+      builder: (dCtx) {
+        final scheme = Theme.of(dCtx).colorScheme;
+        final solid =
+            Theme.of(dCtx).bottomSheetTheme.backgroundColor ?? scheme.surface;
+        final currentHours = (current.dailyMinutes / 60).round().clamp(1, 10);
+        return AlertDialog(
+          backgroundColor: solid,
+          title: Text(e ? 'Daily study goal' : 'هدف مطالعه روزانه'),
+          content: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final h in [1, 2, 3, 4, 5, 6, 8, 10])
+                ChoiceChip(
+                  label: Text(e ? '${h}h' : '${faDigits(h)} ساعت'),
+                  selected: h == currentHours,
+                  onSelected: (_) => Navigator.pop(dCtx, h),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: Text(e ? 'Close' : 'بستن'),
+            ),
+          ],
+        );
+      },
+    );
+    if (selectedHours != null) {
+      await saveStudyGoal(
+        db,
+        StudyGoalPrefs(dailyMinutes: selectedHours * 60),
+      );
+    }
+  }
+
   Future<void> _showReasonDialog(
     _CompassSuggestion suggestion,
     RealityCheckResult check,
@@ -625,6 +667,25 @@ class _DailyCoachCardState extends ConsumerState<DailyCoachCard> {
                           : check.isUnrealistic
                           ? warnColor
                           : muted,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  key: const Key('compass-edit-goal'),
+                  onTap: () => _editDailyGoal(goal),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      e ? 'Goal' : 'هدف',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.primary,
+                      ),
                     ),
                   ),
                 ),

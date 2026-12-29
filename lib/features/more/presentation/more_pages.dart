@@ -1864,6 +1864,7 @@ class _JalaliCalendarPageState extends ConsumerState<JalaliCalendarPage> {
                   ),
                 );
               }
+              if (!mounted) return;
               if (hasDayException) {
                 await saveWeeklyExceptions(
                   ref,

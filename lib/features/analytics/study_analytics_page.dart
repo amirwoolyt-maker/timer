@@ -14,6 +14,7 @@ import '../../data/local/app_database.dart';
 import '../../data/online/leaderboard_repository.dart';
 import '../../data/online/online_backend.dart';
 import '../../data/repositories/providers.dart';
+import '../study_tools/report_card_sheet.dart';
 import '../study_tools/study_log_sheets.dart';
 import '../study_tools/study_tools_store.dart';
 
@@ -505,24 +506,52 @@ class _StudyAnalyticsWidgetState extends ConsumerState<StudyAnalyticsWidget> {
           ],
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          key: const Key('analytics-bulk-log'),
-          onPressed: () => showBulkDailyLogSheet(
-            context,
-            ref,
-            suggestedSubjects: subjects,
-          ),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: scheme.surface,
-            foregroundColor: primary,
-            side: BorderSide(color: primary.withValues(alpha: dark ? .45 : .32)),
-          ),
-          icon: const Icon(Icons.playlist_add_rounded, size: 18),
-          label: Text(
-            english
-                ? 'Bulk daily log / manual report'
-                : 'ثبت یکجای روز / گزارش دستی',
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('analytics-bulk-log'),
+              onPressed: () => showBulkDailyLogSheet(
+                context,
+                ref,
+                suggestedSubjects: subjects,
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: scheme.surface,
+                foregroundColor: primary,
+                side: BorderSide(
+                  color: primary.withValues(alpha: dark ? .45 : .32),
+                ),
+              ),
+              icon: const Icon(Icons.playlist_add_rounded, size: 18),
+              label: Text(
+                english
+                    ? 'Bulk log'
+                    : 'ثبت یکجای روز / گزارش دستی',
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('analytics-report-card'),
+              onPressed: () => showReportCardSheet(
+                context,
+                ref,
+                sessions: widget.sessions,
+                tasks: widget.tasks,
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: scheme.surface,
+                foregroundColor: AppColors.amberOf(context),
+                side: BorderSide(
+                  color: AppColors.amberOf(context).withValues(
+                    alpha: dark ? .45 : .32,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+              label: Text(english ? 'Report & PDF' : 'گزارش‌کار و PDF'),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
 
@@ -857,8 +886,8 @@ class _CurvedStudyChart extends StatelessWidget {
                       Flexible(
                         child: Text(
                           english
-                              ? ' · Peers ${selected.peerAvgMinutes}m'
-                              : ' · هم‌مسیرها ${faDigits(selected.peerAvgMinutes)}د',
+                              ? ' · Avg ${selected.peerAvgMinutes} min'
+                              : ' · میانگین: ${faDigits(selected.peerAvgMinutes)} دقیقه',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 10.5, color: muted),

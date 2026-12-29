@@ -4,7 +4,11 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import androidx.core.content.FileProvider
 import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -423,6 +427,84 @@ class MainActivity : FlutterActivity() {
                             val id = call.argument<String>("id") ?: error("Missing alarm ID")
                             AlarmScheduler.clearSound(this, id)
                             result.success(null)
+                        }
+                        "shareReportImage" -> {
+                            val bytes = call.argument<ByteArray>("pngBytes") ?: error("Missing PNG bytes")
+                            val fileName = (call.argument<String>("fileName") ?: "rahyar-report.png")
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val title = call.argument<String>("title") ?: "گزارش‌کار راهیار"
+                            ioExecutor.execute {
+                                try {
+                                    val dir = File(cacheDir, "reports").apply { mkdirs() }
+                                    val outFile = File(dir, if (fileName.endsWith(".png")) fileName else "$fileName.png")
+                                    outFile.writeBytes(bytes)
+                                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                                    runOnUiThread {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_TEXT, title)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(shareIntent, title))
+                                        if (!isFinishing && !isDestroyed) result.success(true)
+                                    }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            result.error("REPORT_SHARE", error.message ?: "Failed to share image", null)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "exportReportPdf" -> {
+                            val bytes = call.argument<ByteArray>("pngBytes") ?: error("Missing PNG bytes")
+                            val fileName = (call.argument<String>("fileName") ?: "rahyar-report.pdf")
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val title = call.argument<String>("title") ?: "گزارش‌کار راهیار (PDF)"
+                            ioExecutor.execute {
+                                var bitmap: android.graphics.Bitmap? = null
+                                val pdf = PdfDocument()
+                                try {
+                                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                        ?: error("Could not decode report image")
+                                    val pageW = 595 // A4 width in PostScript points (72 dpi)
+                                    val margin = 24f
+                                    val drawW = pageW - margin * 2
+                                    val drawH = drawW * (bitmap.height.toFloat() / bitmap.width.toFloat().coerceAtLeast(1f))
+                                    val pageH = (drawH + margin * 2).toInt().coerceAtLeast(420)
+                                    val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+                                    val page = pdf.startPage(pageInfo)
+                                    page.canvas.drawColor(Color.WHITE)
+                                    page.canvas.drawBitmap(bitmap, null, RectF(margin, margin, margin + drawW, margin + drawH), null)
+                                    pdf.finishPage(page)
+
+                                    val dir = File(cacheDir, "reports").apply { mkdirs() }
+                                    val outFile = File(dir, if (fileName.endsWith(".pdf")) fileName else "$fileName.pdf")
+                                    outFile.outputStream().use { pdf.writeTo(it) }
+                                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                                    runOnUiThread {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/pdf"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_TEXT, title)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(shareIntent, title))
+                                        if (!isFinishing && !isDestroyed) result.success(outFile.absolutePath)
+                                    }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            result.error("REPORT_PDF", error.message ?: "Failed to export PDF", null)
+                                        }
+                                    }
+                                } finally {
+                                    try { pdf.close() } catch (_: Exception) { }
+                                    try { bitmap?.recycle() } catch (_: Exception) { }
+                                }
+                            }
                         }
                         else -> result.notImplemented()
                     }

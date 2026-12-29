@@ -316,6 +316,7 @@ class FeaturePage extends ConsumerWidget {
       'quests' => const QuestsAndHabitsPage(),
       'calendar' => const JalaliCalendarPage(),
       'weeklyMap' => const WeeklyMapPage(),
+      'syllabus' => const SyllabusPage(),
       'projects' => const ProjectsPage(),
       'trash' => const TrashPage(),
       'smartAlarm' => const AlarmsPage(),

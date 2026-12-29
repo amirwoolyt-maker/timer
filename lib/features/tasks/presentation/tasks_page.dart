@@ -225,6 +225,12 @@ class _TasksPageState extends ConsumerState<TasksPage>
                         ),
                       ),
                       const SizedBox(height: 8),
+                      DailyCoachCard(
+                        sessions: sessions,
+                        prefs: prefs,
+                        english: english,
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           StatCard(

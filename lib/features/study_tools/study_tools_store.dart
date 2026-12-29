@@ -13,6 +13,9 @@ abstract final class StudyToolPrefKeys {
   static const String dday = 'tools.dday';
   static const String testLogs = 'study.testLogs';
   static const String timerPrefs = 'tools.timerPrefs';
+  static const String syllabusProgress = 'tools.syllabusProgress';
+  static const String dailyMit = 'tools.dailyMit';
+  static const String studyGoal = 'tools.studyGoal';
 }
 
 /// Default anti-cheat cap for stopwatch (free study) sessions.
@@ -254,4 +257,239 @@ Future<void> saveTimerPrefs(AppDatabase db, TimerPrefs prefs) async {
     StudyToolPrefKeys.timerPrefs,
     jsonEncode(prefs.toJson()),
   );
+}
+
+// =============================================================================
+// Phase 2 — Daily MIT, Reality Check & Syllabus Progress
+// =============================================================================
+
+@immutable
+class DailyMit {
+  const DailyMit({
+    required this.title,
+    required this.dateKey,
+    this.completed = false,
+  });
+
+  final String title;
+  final String dateKey; // canonical yyyy-MM-dd
+  final bool completed;
+
+  bool isForToday([DateTime? now]) => dateKey == isoDateKey(now ?? DateTime.now());
+
+  Map<String, dynamic> toJson() => {
+    'title': title.trim(),
+    'dateKey': dateKey,
+    'completed': completed,
+  };
+
+  static DailyMit? fromJson(Map<String, dynamic> json) {
+    final title = '${json['title'] ?? ''}'.trim();
+    final dateKey = '${json['dateKey'] ?? ''}'.trim();
+    if (title.isEmpty || parseIsoDateKey(dateKey) == null) return null;
+    return DailyMit(
+      title: title,
+      dateKey: dateKey,
+      completed: json['completed'] == true,
+    );
+  }
+}
+
+@immutable
+class StudyGoalPrefs {
+  const StudyGoalPrefs({this.dailyMinutes = 240});
+
+  /// Daily study goal in minutes (default 4 hours = 240 min).
+  final int dailyMinutes;
+
+  Map<String, dynamic> toJson() => {'dailyMinutes': dailyMinutes};
+
+  factory StudyGoalPrefs.fromJson(Map<String, dynamic> json) => StudyGoalPrefs(
+    dailyMinutes: ((json['dailyMinutes'] as num?)?.toInt() ?? 240).clamp(
+      30,
+      960,
+    ),
+  );
+}
+
+@immutable
+class RealityCheckResult {
+  const RealityCheckResult({
+    required this.goalMinutes,
+    required this.studiedTodayMinutes,
+    required this.remainingGoalMinutes,
+    required this.minutesUntilMidnight,
+    required this.isUnrealistic,
+    required this.isGoalMet,
+  });
+
+  final int goalMinutes;
+  final int studiedTodayMinutes;
+  final int remainingGoalMinutes;
+  final int minutesUntilMidnight;
+  final bool isUnrealistic;
+  final bool isGoalMet;
+}
+
+int remainingMinutesUntilMidnight([DateTime? now]) {
+  final ref = now ?? DateTime.now();
+  final midnight = DateTime(ref.year, ref.month, ref.day + 1);
+  return midnight.difference(ref).inMinutes.clamp(0, 1440);
+}
+
+RealityCheckResult computeRealityCheck({
+  required int goalMinutes,
+  required int studiedTodayMinutes,
+  DateTime? now,
+}) {
+  final remainingGoal = (goalMinutes - studiedTodayMinutes).clamp(0, 1440);
+  final untilMidnight = remainingMinutesUntilMidnight(now);
+  return RealityCheckResult(
+    goalMinutes: goalMinutes,
+    studiedTodayMinutes: studiedTodayMinutes,
+    remainingGoalMinutes: remainingGoal,
+    minutesUntilMidnight: untilMidnight,
+    isGoalMet: remainingGoal == 0,
+    isUnrealistic: remainingGoal > 0 && remainingGoal > untilMidnight,
+  );
+}
+
+@immutable
+class SyllabusItemProgress {
+  const SyllabusItemProgress({
+    this.completed = false,
+    this.solvedTests = 0,
+    this.lastDate,
+  });
+
+  final bool completed;
+  final int solvedTests;
+  final String? lastDate;
+
+  Map<String, dynamic> toJson() => {
+    'completed': completed,
+    if (solvedTests > 0) 'solvedTests': solvedTests,
+    if (lastDate != null && lastDate!.isNotEmpty) 'lastDate': lastDate,
+  };
+
+  factory SyllabusItemProgress.fromJson(Map<String, dynamic> json) =>
+      SyllabusItemProgress(
+        completed: json['completed'] == true,
+        solvedTests: ((json['solvedTests'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          50000,
+        ),
+        lastDate: json['lastDate'] as String?,
+      );
+}
+
+DailyMit? loadDailyMit(List<AppPreference> prefs, [DateTime? now]) {
+  for (final pref in prefs) {
+    if (pref.key != StudyToolPrefKeys.dailyMit || pref.value.trim().isEmpty) {
+      continue;
+    }
+    try {
+      final decoded = jsonDecode(pref.value);
+      if (decoded is Map) {
+        final mit = DailyMit.fromJson(Map<String, dynamic>.from(decoded));
+        if (mit != null && mit.isForToday(now)) return mit;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}
+
+Future<void> saveDailyMit(AppDatabase db, DailyMit? mit) async {
+  if (mit == null || mit.title.trim().isEmpty) {
+    await _writeStudyPref(db, StudyToolPrefKeys.dailyMit, '');
+    return;
+  }
+  await _writeStudyPref(
+    db,
+    StudyToolPrefKeys.dailyMit,
+    jsonEncode(mit.toJson()),
+  );
+}
+
+StudyGoalPrefs loadStudyGoal(List<AppPreference> prefs) {
+  for (final pref in prefs) {
+    if (pref.key != StudyToolPrefKeys.studyGoal || pref.value.trim().isEmpty) {
+      continue;
+    }
+    try {
+      final decoded = jsonDecode(pref.value);
+      if (decoded is Map) {
+        return StudyGoalPrefs.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {
+      return const StudyGoalPrefs();
+    }
+  }
+  return const StudyGoalPrefs();
+}
+
+Future<void> saveStudyGoal(AppDatabase db, StudyGoalPrefs goal) async {
+  await _writeStudyPref(
+    db,
+    StudyToolPrefKeys.studyGoal,
+    jsonEncode(goal.toJson()),
+  );
+}
+
+Map<String, SyllabusItemProgress> loadSyllabusProgress(
+  List<AppPreference> prefs,
+) {
+  for (final pref in prefs) {
+    if (pref.key != StudyToolPrefKeys.syllabusProgress ||
+        pref.value.trim().isEmpty) {
+      continue;
+    }
+    try {
+      final decoded = jsonDecode(pref.value);
+      if (decoded is! Map) return const {};
+      final out = <String, SyllabusItemProgress>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is Map) {
+          out['${entry.key}'] = SyllabusItemProgress.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
+  return const {};
+}
+
+Future<void> toggleSyllabusSubtopic(
+  AppDatabase db, {
+  required String subtopicKey,
+  required bool completed,
+  DateTime? now,
+}) async {
+  final raw = await _readStudyPref(db, StudyToolPrefKeys.syllabusProgress);
+  final map = <String, dynamic>{};
+  if (raw != null && raw.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        map.addAll(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+  }
+  final existing = map[subtopicKey];
+  final prev = existing is Map
+      ? SyllabusItemProgress.fromJson(Map<String, dynamic>.from(existing))
+      : const SyllabusItemProgress();
+  final updated = SyllabusItemProgress(
+    completed: completed,
+    solvedTests: prev.solvedTests,
+    lastDate: completed ? isoDateKey(now ?? DateTime.now()) : prev.lastDate,
+  );
+  map[subtopicKey] = updated.toJson();
+  await _writeStudyPref(db, StudyToolPrefKeys.syllabusProgress, jsonEncode(map));
 }

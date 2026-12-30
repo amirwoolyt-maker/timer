@@ -88,6 +88,34 @@ class KonkoorPlannerRepository {
   Future<DailySchedule> upsertSchedule(DailySchedule schedule) =>
       _putSchedule(schedule, _clock());
 
+  /// Persists many [schedules] atomically with a single box flush.
+  Future<void> upsertSchedules(Iterable<DailySchedule> schedules) async {
+    final now = _clock();
+    final map = <String, DailySchedule>{};
+    for (final schedule in schedules) {
+      final key = _requireValidDateIso(schedule.id);
+      map[key] = schedule.copyWith(id: key, updatedAt: now);
+    }
+    if (map.isEmpty) return;
+    await _database.dailySchedulesBox.putAll(map);
+    await _database.dailySchedulesBox.flush();
+  }
+
+  /// Replaces schedules cleanly inside Hive and writes [schedules] with a single flush.
+  Future<void> replaceAllSchedules(Iterable<DailySchedule> schedules) async {
+    final now = _clock();
+    final map = <String, DailySchedule>{};
+    for (final schedule in schedules) {
+      final key = _requireValidDateIso(schedule.id);
+      map[key] = schedule.copyWith(id: key, updatedAt: now);
+    }
+    await _database.dailySchedulesBox.clear();
+    if (map.isNotEmpty) {
+      await _database.dailySchedulesBox.putAll(map);
+    }
+    await _database.dailySchedulesBox.flush();
+  }
+
   Future<DailySchedule> _putSchedule(
     DailySchedule schedule,
     DateTime timestamp,

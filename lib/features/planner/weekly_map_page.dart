@@ -16,6 +16,7 @@ import '../../data/repositories/providers.dart';
 import 'konkoor_schedule_table.dart';
 import 'planner_assets.dart';
 import 'planner_sheets.dart';
+import 'schedule_automation_sheets.dart';
 
 const List<String> kWeeklyDayNamesFa = [
   'شنبه',
@@ -847,6 +848,49 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
                     icon: const Icon(Icons.more_time_rounded, size: 17),
                     label: Text(english ? 'Add hours' : 'افزودن ساعت'),
                   ),
+                  OutlinedButton.icon(
+                    key: const Key('open-recurring-rule'),
+                    onPressed: () => _openRecurringRule(
+                      repo: repo,
+                      columns: defaultColumns,
+                      english: english,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
+                    icon: const Icon(Icons.date_range_rounded, size: 16),
+                    label: Text(
+                      english ? 'Recurring' : 'برنامه تکرارشونده',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('open-ai-import'),
+                    onPressed: () => _openAiImport(
+                      repo: repo,
+                      columns: defaultColumns,
+                      today: today,
+                      english: english,
+                    ),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: Text(
+                      english ? 'AI Import' : 'ورود با هوش مصنوعی',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -986,6 +1030,61 @@ class _WeeklyMapPageState extends ConsumerState<WeeklyMapPage> {
         ),
       ],
     );
+  }
+
+  Future<void> _openRecurringRule({
+    required KonkoorPlannerRepository? repo,
+    required List<ScheduleColumn> columns,
+    required bool english,
+  }) async {
+    final activeRepo = await _resolveRepoForWrite(repo);
+    if (!mounted || activeRepo == null) return;
+    final res = await showRecurringRuleSheet(
+      context,
+      repo: activeRepo,
+      english: english,
+      columns: columns,
+      initialDate: _selectedDate,
+    );
+    if (res != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            english
+                ? 'Saved ${res.writtenBlocks} blocks across ${res.writtenDays} days.'
+                : '${faDigits(res.writtenBlocks)} بازه در ${faDigits(res.writtenDays)} روز ثبت شد.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openAiImport({
+    required KonkoorPlannerRepository? repo,
+    required List<ScheduleColumn> columns,
+    required DateTime today,
+    required bool english,
+  }) async {
+    final activeRepo = await _resolveRepoForWrite(repo);
+    if (!mounted || activeRepo == null) return;
+    final res = await showAiScheduleImportSheet(
+      context,
+      repo: activeRepo,
+      english: english,
+      columns: columns,
+      today: today,
+    );
+    if (res != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            english
+                ? 'Imported schedule (${res.writtenDays} days updated).'
+                : 'برنامه هوشمند با موفقیت ثبت شد (${faDigits(res.writtenDays)} روز به‌روز شد).',
+          ),
+        ),
+      );
+    }
   }
 
   Future<KonkoorPlannerRepository?> _resolveRepoForWrite(

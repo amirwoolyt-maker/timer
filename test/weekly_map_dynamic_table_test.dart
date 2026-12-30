@@ -1331,6 +1331,7 @@ void main() {
       // Mark day exception as the very first action (no blocks created yet).
       final exBtn = find.byKey(Key('toggle-day-exception-$todayIdx'));
       await tester.ensureVisible(exBtn);
+      await tester.pumpAndSettle();
       await tester.tap(exBtn);
       await _pumpAsync(tester);
       await tester.tap(find.byKey(const Key('exception-save-btn')));

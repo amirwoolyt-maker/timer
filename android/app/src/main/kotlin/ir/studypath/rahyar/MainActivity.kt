@@ -3,6 +3,7 @@ package ir.studypath.rahyar
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -34,6 +35,8 @@ class MainActivity : FlutterActivity() {
     private var soundResult: MethodChannel.Result? = null
     private var soundAlarmId: String? = null
     private var alarmPermissionResult: MethodChannel.Result? = null
+    private var pendingTextSaveResult: MethodChannel.Result? = null
+    private var pendingTextSaveContent: String? = null
     private var alarmNeedsFullScreen = true
     private var previewTonePlayer: MediaPlayer? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -506,6 +509,84 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
+                        "saveTextFile" -> {
+                            val content = call.argument<String>("content") ?: error("Missing text content")
+                            val rawName = (call.argument<String>("fileName") ?: "rahyar-schedule-prompt.txt")
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val fileName = if (rawName.endsWith(".txt")) rawName else "$rawName.txt"
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                ioExecutor.execute {
+                                    try {
+                                        val values = ContentValues().apply {
+                                            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                                            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                                            put(MediaStore.Downloads.IS_PENDING, 1)
+                                        }
+                                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                                            ?: error("Could not create file in Downloads")
+                                        try {
+                                            contentResolver.openOutputStream(uri).use { out ->
+                                                requireNotNull(out) { "Could not open output stream" }
+                                                out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                                                out.write(content.toByteArray(Charsets.UTF_8))
+                                            }
+                                            val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                                            contentResolver.update(uri, done, null, null)
+                                        } catch (writeErr: Exception) {
+                                            try { contentResolver.delete(uri, null, null) } catch (_: Exception) { }
+                                            throw writeErr
+                                        }
+                                        runOnUiThread {
+                                            if (!isFinishing && !isDestroyed) {
+                                                result.success(mapOf("mode" to "downloads", "fileName" to fileName))
+                                            }
+                                        }
+                                    } catch (error: Exception) {
+                                        runOnUiThread {
+                                            if (!isFinishing && !isDestroyed) {
+                                                launchCreateTextDocument(content, fileName, result)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                launchCreateTextDocument(content, fileName, result)
+                            }
+                        }
+                        "shareTextFile" -> {
+                            val content = call.argument<String>("content") ?: error("Missing text content")
+                            val rawName = (call.argument<String>("fileName") ?: "rahyar-schedule-prompt.txt")
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val fileName = if (rawName.endsWith(".txt")) rawName else "$rawName.txt"
+                            val title = call.argument<String>("title") ?: "پرامپت برنامه‌ریزی راهیار"
+                            ioExecutor.execute {
+                                try {
+                                    val dir = File(cacheDir, "reports").apply { mkdirs() }
+                                    val outFile = File(dir, fileName)
+                                    outFile.outputStream().use { out ->
+                                        out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                                        out.write(content.toByteArray(Charsets.UTF_8))
+                                    }
+                                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                                    runOnUiThread {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_TEXT, title)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(shareIntent, title))
+                                        if (!isFinishing && !isDestroyed) result.success(true)
+                                    }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            result.error("TEXT_SHARE", error.message ?: "Failed to share text file", null)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         else -> result.notImplemented()
                     }
                 } catch (error: Exception) {
@@ -592,8 +673,60 @@ class MainActivity : FlutterActivity() {
         startActivityForResult(picker, 411)
     }
 
+    private fun launchCreateTextDocument(content: String, fileName: String, result: MethodChannel.Result) {
+        if (pendingTextSaveResult != null) {
+            result.error("SAVE_BUSY", "A file save dialog is already open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        if (intent.resolveActivity(packageManager) == null) {
+            result.error("SAVE_UNAVAILABLE", "No file manager is available to save text files", null)
+            return
+        }
+        pendingTextSaveResult = result
+        pendingTextSaveContent = content
+        startActivityForResult(intent, 414)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 414) {
+            val uri = data?.data
+            val pending = pendingTextSaveResult
+            val text = pendingTextSaveContent
+            pendingTextSaveResult = null
+            pendingTextSaveContent = null
+            if (pending == null) return
+            if (resultCode == Activity.RESULT_OK && uri != null && text != null) {
+                ioExecutor.execute {
+                    try {
+                        contentResolver.openOutputStream(uri).use { out ->
+                            requireNotNull(out) { "Could not open destination file" }
+                            out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                            out.write(text.toByteArray(Charsets.UTF_8))
+                        }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                pending.success(mapOf("mode" to "picker", "uri" to uri.toString()))
+                            }
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                pending.error("TEXT_SAVE", error.message ?: "Could not save text file", null)
+                            }
+                        }
+                    }
+                }
+            } else {
+                pending.success(mapOf("mode" to "cancelled"))
+            }
+            return
+        }
         if (requestCode == 412 || requestCode == 413) {
             val granted = if (requestCode == 412) {
                 Build.VERSION.SDK_INT < 31 ||
